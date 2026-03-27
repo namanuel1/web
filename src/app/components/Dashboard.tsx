@@ -1,0 +1,461 @@
+"use client";
+
+import { useState, useCallback, useEffect, useRef } from "react";
+import Widget, { WidgetData } from "./Widget";
+import PromptBar from "./PromptBar";
+
+const STORAGE = "canvas-widgets";
+const GRID = 20;
+const MIN_Z = 0.15;
+const MAX_Z = 4;
+const SNAP_T = 4;
+
+function uid() {
+  return `w_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function snap(v: number) {
+  return Math.round(v / GRID) * GRID;
+}
+
+function ctx(widgets: WidgetData[]) {
+  if (!widgets.length) return "Empty dashboard.";
+  return widgets
+    .map((w, i) => `Widget ${i + 1} [${w.id}]: "${w.title}" — ${w.description} (x=${w.layout.x} y=${w.layout.y} ${w.layout.w}x${w.layout.h})`)
+    .join("\n");
+}
+
+type Guide = { axis: "h" | "v"; pos: number };
+
+type Ix =
+  | { t: "none" }
+  | { t: "pan"; sx: number; sy: number; px: number; py: number }
+  | { t: "drag"; id: string; sx: number; sy: number; wx: number; wy: number }
+  | { t: "resize"; id: string; sx: number; sy: number; ww: number; wh: number };
+
+export default function Dashboard() {
+  const [mounted, setMounted] = useState(false);
+  const [widgets, setWidgets] = useState<WidgetData[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [thinking, setThinking] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [acting, setActing] = useState(false);
+  const [space, setSpace] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const ix = useRef<Ix>({ t: "none" });
+  const raf = useRef(0);
+
+  // Mirrors for stable callbacks
+  const wRef = useRef(widgets);
+  useEffect(() => { wRef.current = widgets; }, [widgets]);
+  const pRef = useRef(pan);
+  useEffect(() => { pRef.current = pan; }, [pan]);
+  const zRef = useRef(zoom);
+  useEffect(() => { zRef.current = zoom; }, [zoom]);
+  const spRef = useRef(space);
+  useEffect(() => { spRef.current = space; }, [space]);
+
+  // Load + mark mounted
+  useEffect(() => {
+    try { const s = localStorage.getItem(STORAGE); if (s) setWidgets(JSON.parse(s)); } catch {}
+    setMounted(true);
+  }, []);
+
+  // Save (debounced)
+  useEffect(() => {
+    const t = setTimeout(() => localStorage.setItem(STORAGE, JSON.stringify(widgets)), 500);
+    return () => clearTimeout(t);
+  }, [widgets]);
+
+  // Space key
+  useEffect(() => {
+    const d = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !e.repeat && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        setSpace(true);
+      }
+    };
+    const u = (e: KeyboardEvent) => { if (e.code === "Space") setSpace(false); };
+    window.addEventListener("keydown", d);
+    window.addEventListener("keyup", u);
+    return () => { window.removeEventListener("keydown", d); window.removeEventListener("keyup", u); };
+  }, []);
+
+  // Cmd+0 to reset view
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, []);
+
+  // Scroll zoom
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fn = (e: WheelEvent) => {
+      e.preventDefault();
+      const f = e.deltaY > 0 ? 0.92 : 1.08;
+      setZoom(prev => {
+        const next = Math.min(MAX_Z, Math.max(MIN_Z, prev * f));
+        const r = el.getBoundingClientRect();
+        const mx = e.clientX - r.left;
+        const my = e.clientY - r.top;
+        const ratio = next / prev;
+        setPan(p => ({ x: mx - ratio * (mx - p.x), y: my - ratio * (my - p.y) }));
+        return next;
+      });
+    };
+    el.addEventListener("wheel", fn, { passive: false });
+    return () => el.removeEventListener("wheel", fn);
+  }, []);
+
+  // Alignment guides
+  function calcGuides(id: string, x: number, y: number, w: number, h: number): Guide[] {
+    const out: Guide[] = [];
+    const me = { l: x, r: x + w, cx: x + w / 2, t: y, b: y + h, cy: y + h / 2 };
+    for (const o of wRef.current) {
+      if (o.id === id) continue;
+      const ol = o.layout;
+      const them = { l: ol.x, r: ol.x + ol.w, cx: ol.x + ol.w / 2, t: ol.y, b: ol.y + ol.h, cy: ol.y + ol.h / 2 };
+      for (const mk of ["l", "r", "cx"] as const) {
+        for (const tk of ["l", "r", "cx"] as const) {
+          if (Math.abs(me[mk] - them[tk]) < SNAP_T) out.push({ axis: "v", pos: them[tk] });
+        }
+      }
+      for (const mk of ["t", "b", "cy"] as const) {
+        for (const tk of ["t", "b", "cy"] as const) {
+          if (Math.abs(me[mk] - them[tk]) < SNAP_T) out.push({ axis: "h", pos: them[tk] });
+        }
+      }
+    }
+    const seen = new Set<string>();
+    return out.filter(g => { const k = `${g.axis}${g.pos}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+
+  // --- Pointer handlers ---
+
+  const down = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    const vp = ref.current!;
+    const ws = wRef.current;
+    const p = pRef.current;
+
+    // Resize?
+    const rh = t.closest("[data-resize]");
+    if (rh) {
+      const id = rh.getAttribute("data-resize")!;
+      const w = ws.find(w => w.id === id);
+      if (w) {
+        ix.current = { t: "resize", id, sx: e.clientX, sy: e.clientY, ww: w.layout.w, wh: w.layout.h };
+        setActing(true); setSelId(id);
+        vp.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
+
+    // Drag? (from title bar or from widget body when not over iframe)
+    const dh = t.closest("[data-drag]");
+    const ww = t.closest("[data-wid]");
+    const isBar = !!dh;
+    const isCard = !!ww && !t.closest("iframe") && !dh;
+
+    if ((isBar || isCard) && !spRef.current) {
+      const id = dh?.getAttribute("data-drag") || ww?.getAttribute("data-wid") || "";
+      const w = ws.find(w => w.id === id);
+      if (w) {
+        ix.current = { t: "drag", id, sx: e.clientX, sy: e.clientY, wx: w.layout.x, wy: w.layout.y };
+        setActing(true); setSelId(id); setDragId(id);
+        vp.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
+
+    // Pan — but not when clicking on UI overlays (command bar, zoom controls, etc.)
+    if ((e.button === 1 || spRef.current || !t.closest("[data-wid]")) && !t.closest(".cmd") && !t.closest(".zoom-controls")) {
+      ix.current = { t: "pan", sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
+      setActing(true);
+      if (!t.closest("[data-wid]")) setSelId(null);
+      vp.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }
+  }, []);
+
+  const move = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (ix.current.t === "none") return;
+    const cx = e.clientX, cy = e.clientY;
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const i = ix.current;
+      if (i.t === "none") return;
+
+      if (i.t === "pan") {
+        setPan({ x: i.px + (cx - i.sx), y: i.py + (cy - i.sy) });
+      } else if (i.t === "drag") {
+        const z = zRef.current;
+        let x = snap(i.wx + (cx - i.sx) / z);
+        let y = snap(i.wy + (cy - i.sy) / z);
+        setWidgets(prev => prev.map(w => w.id === i.id ? { ...w, layout: { ...w.layout, x, y } } : w));
+        const w = wRef.current.find(w => w.id === i.id);
+        if (w) setGuides(calcGuides(i.id, x, y, w.layout.w, w.layout.h));
+      } else if (i.t === "resize") {
+        const z = zRef.current;
+        let w = snap(Math.max(180, i.ww + (cx - i.sx) / z));
+        let h = snap(Math.max(120, i.wh + (cy - i.sy) / z));
+        setWidgets(prev => prev.map(wg => wg.id === i.id ? { ...wg, layout: { ...wg.layout, w, h } } : wg));
+      }
+    });
+  }, []);
+
+  const up = useCallback(() => {
+    ix.current = { t: "none" };
+    setActing(false);
+    setDragId(null);
+    setGuides([]);
+    if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
+  }, []);
+
+  const del = useCallback((id: string) => {
+    setWidgets(p => p.filter(w => w.id !== id));
+    setEditId(p => p === id ? null : p);
+    setSelId(p => p === id ? null : p);
+  }, []);
+
+  const edit = useCallback((id: string) => {
+    setEditId(id);
+    setSelId(id);
+  }, []);
+
+  const submit = useCallback(async (prompt: string) => {
+    setLoading(true);
+    setError(null);
+    setThinking("");
+
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, dashboardContext: ctx(wRef.current), widgetId: editId }),
+      });
+
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Generation failed");
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          let evt;
+          try { evt = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (evt.type === "chunk") {
+            setThinking(prev => prev + evt.text);
+          } else if (evt.type === "error") {
+            setError(evt.error);
+          } else if (evt.type === "result") {
+            const data = evt;
+            const wType = data.widgetType || data.type_ || "html";
+
+            if (editId) {
+              setWidgets(p => p.map(w => w.id === editId ? {
+                ...w,
+                title: data.title || w.title,
+                description: data.description || w.description,
+                code: data.code || w.code,
+                type: wType,
+              } : w));
+              setEditId(null);
+            } else {
+              const r = ref.current?.getBoundingClientRect();
+              const cp = pRef.current, cz = zRef.current;
+              const cx = r ? (r.width / 2 - cp.x) / cz : 400;
+              const cy = r ? (r.height / 2 - cp.y) / cz : 300;
+              const pw = (data.width || 4) * 100;
+              const ph = (data.height || 4) * 80;
+              setWidgets(p => [...p, {
+                id: uid(),
+                title: data.title || "Widget",
+                description: data.description || prompt,
+                code: data.code || "",
+                type: wType,
+                layout: { x: snap(cx - pw / 2), y: snap(cy - ph / 2), w: pw, h: ph },
+              }]);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  }, [editId]);
+
+  // Don't render until client-side hydration is complete
+  if (!mounted) return <div className="canvas" />;
+
+  const cursor = space || ix.current.t === "pan"
+    ? (ix.current.t === "pan" ? "grabbing" : "grab")
+    : ix.current.t === "drag" ? "grabbing"
+    : ix.current.t === "resize" ? "se-resize"
+    : "default";
+
+  const editWidget = widgets.find(w => w.id === editId);
+
+  return (
+    <div
+      ref={ref}
+      className="canvas"
+      style={{ cursor }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+    >
+      {/* Dot grid */}
+      <div
+        className="canvas-dots"
+        style={{
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+          backgroundSize: `${GRID * zoom}px ${GRID * zoom}px`,
+        }}
+      />
+
+      {/* Interaction shield */}
+      <div className={`canvas-shield ${acting ? "canvas-shield-on" : ""}`} />
+
+      {/* World */}
+      <div
+        className="canvas-world"
+        style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})`, transformOrigin: "0 0" }}
+      >
+        {widgets.map(w => (
+          <div
+            key={w.id}
+            data-wid={w.id}
+            className={`w-wrap ${selId === w.id ? "w-wrap-selected" : ""} ${dragId === w.id ? "w-wrap-dragging" : ""}`}
+            style={{ left: w.layout.x, top: w.layout.y, width: w.layout.w, height: w.layout.h }}
+            onClick={e => { e.stopPropagation(); setSelId(w.id); }}
+          >
+            <Widget widget={w} onEdit={edit} onDelete={del} />
+            <div className="w-resize" data-resize={w.id}>
+              <svg width="8" height="8" viewBox="0 0 8 8">
+                <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </div>
+          </div>
+        ))}
+
+        {/* Alignment guides */}
+        {guides.map((g, i) => (
+          <div key={i} className={`guide ${g.axis === "h" ? "guide-h" : "guide-v"}`} style={g.axis === "h" ? { top: g.pos } : { left: g.pos }} />
+        ))}
+      </div>
+
+      {/* Empty state */}
+      {!widgets.length && !loading && (
+        <div className="empty">
+          <div className="empty-glow" />
+          <div className="empty-title">Your canvas is empty</div>
+          <div className="empty-sub">Create widgets with AI to build your<br />financial research dashboard</div>
+          <div className="empty-keys">
+            <span className="key">⌘K</span>
+            <span style={{ color: "var(--white-muted)", fontSize: 12 }}>to create</span>
+          </div>
+        </div>
+      )}
+
+      {/* Zoom controls */}
+      <div className="zoom-controls" onPointerDown={e => e.stopPropagation()}>
+        <button
+          className="zoom-btn"
+          onClick={() => {
+            const r = ref.current?.getBoundingClientRect();
+            if (!r) return;
+            const cx = r.width / 2, cy = r.height / 2;
+            setZoom(prev => {
+              const next = Math.min(MAX_Z, prev * 1.25);
+              const ratio = next / prev;
+              setPan(p => ({ x: cx - ratio * (cx - p.x), y: cy - ratio * (cy - p.y) }));
+              return next;
+            });
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+        <button
+          className="zoom-level"
+          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+          title="Reset view"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          className="zoom-btn"
+          onClick={() => {
+            const r = ref.current?.getBoundingClientRect();
+            if (!r) return;
+            const cx = r.width / 2, cy = r.height / 2;
+            setZoom(prev => {
+              const next = Math.max(MIN_Z, prev * 0.8);
+              const ratio = next / prev;
+              setPan(p => ({ x: cx - ratio * (cx - p.x), y: cy - ratio * (cy - p.y) }));
+              return next;
+            });
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Error toast */}
+      {error && (
+        <div className="error-toast">
+          <span>{error}</span>
+          <button onClick={() => setError(null)}>&times;</button>
+        </div>
+      )}
+
+      {/* Command bar */}
+      <PromptBar
+        onSubmit={submit}
+        isLoading={loading}
+        thinking={thinking}
+        editingWidgetId={editId}
+        editingWidgetTitle={editWidget?.title || null}
+        onCancelEdit={() => setEditId(null)}
+      />
+    </div>
+  );
+}
