@@ -1,0 +1,35 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+const PUBLIC_PATHS = ["/login", "/register"];
+
+export function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // Skip static files and API routes
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/api") ||
+    pathname.includes(".")
+  ) {
+    return NextResponse.next();
+  }
+
+  const hasAuthCookie = request.cookies.has("fb-auth");
+
+  // Authenticated user on login/register → redirect to dashboard list
+  if (hasAuthCookie && PUBLIC_PATHS.includes(pathname)) {
+    return NextResponse.redirect(new URL("/dashboards", request.url));
+  }
+
+  // Unauthenticated user on protected route → redirect to login
+  if (!hasAuthCookie && !PUBLIC_PATHS.includes(pathname)) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

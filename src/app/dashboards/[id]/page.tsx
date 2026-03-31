@@ -1,0 +1,72 @@
+"use client";
+
+import { useState, useEffect, use } from "react";
+import { useRouter } from "next/navigation";
+import { useAuthStore } from "@/store/auth-store";
+import { apiGet } from "@/lib/api-client";
+import Dashboard from "@/app/components/Dashboard";
+import type { WidgetData } from "@/app/components/Widget";
+
+interface DashboardResponse {
+  id: string;
+  name: string;
+  widgets: WidgetData[];
+  widgetState: Record<string, Record<string, unknown>>;
+}
+
+export default function DashboardPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuthStore();
+  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+
+    apiGet<DashboardResponse>(`/dashboards/${id}`)
+      .then(setData)
+      .catch((e) => setError(e.message));
+  }, [id, user, authLoading]);
+
+  if (authLoading || (!data && !error)) {
+    return (
+      <div className="canvas" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "var(--white-muted)", fontSize: 14 }}>
+        Loading dashboard...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="canvas" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, color: "var(--white-muted)", fontSize: 14 }}>
+        <p>Failed to load dashboard: {error}</p>
+        <button className="dash-card-action" onClick={() => router.push("/dashboards")}>
+          Back to dashboards
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button
+        onClick={() => router.push("/dashboards")}
+        style={{
+          position: "fixed", top: 12, left: 12, zIndex: 200,
+          padding: "6px 14px",
+          background: "rgba(43, 54, 43, .85)", backdropFilter: "blur(8px)",
+          color: "var(--white-muted)", border: "1px solid rgba(255,255,255,.1)",
+          borderRadius: 8, fontSize: 12, cursor: "pointer",
+        }}
+      >
+        &larr; Dashboards
+      </button>
+      <Dashboard
+        dashboardId={id}
+        initialWidgets={data!.widgets}
+        initialWidgetState={data!.widgetState}
+      />
+    </>
+  );
+}

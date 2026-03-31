@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useCallback } from "react";
 import WidgetRenderer from "./WidgetRenderer";
 
 export interface WidgetData {
@@ -17,6 +17,10 @@ interface WidgetProps {
   widget: WidgetData;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  onRuntimeError?: (widgetId: string, error: string, code: string) => void;
+  isFixing?: boolean;
+  dashboardId?: string;
+  serverWidgetState?: Record<string, Record<string, unknown>>;
 }
 
 /* Legacy iframe renderer for old html-based widgets */
@@ -43,8 +47,12 @@ function IframeWidget({ html }: { html: string }) {
   );
 }
 
-export default function Widget({ widget, onEdit, onDelete }: WidgetProps) {
+export default function Widget({ widget, onEdit, onDelete, onRuntimeError, isFixing, dashboardId, serverWidgetState }: WidgetProps) {
   const isReact = widget.type === "react" && widget.code;
+
+  const handleRuntimeError = useCallback((error: string, code: string) => {
+    onRuntimeError?.(widget.id, error, code);
+  }, [widget.id, onRuntimeError]);
 
   return (
     <div className="w-card">
@@ -77,7 +85,14 @@ export default function Widget({ widget, onEdit, onDelete }: WidgetProps) {
       </div>
 
       {isReact ? (
-        <WidgetRenderer code={widget.code} />
+        <WidgetRenderer
+          code={widget.code}
+          widgetId={widget.id}
+          dashboardId={dashboardId}
+          serverWidgetState={serverWidgetState?.[widget.id]}
+          onRuntimeError={handleRuntimeError}
+          isFixing={isFixing}
+        />
       ) : (
         <IframeWidget html={widget.html || widget.code || ""} />
       )}

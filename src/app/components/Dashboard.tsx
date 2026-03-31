@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar from "./PromptBar";
+import { apiPut, apiStream } from "@/lib/api-client";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -33,9 +34,15 @@ type Ix =
   | { t: "drag"; id: string; sx: number; sy: number; wx: number; wy: number }
   | { t: "resize"; id: string; sx: number; sy: number; ww: number; wh: number };
 
-export default function Dashboard() {
+interface DashboardProps {
+  dashboardId: string;
+  initialWidgets: WidgetData[];
+  initialWidgetState?: Record<string, Record<string, unknown>>;
+}
+
+export default function Dashboard({ dashboardId, initialWidgets, initialWidgetState }: DashboardProps) {
   const [mounted, setMounted] = useState(false);
-  const [widgets, setWidgets] = useState<WidgetData[]>([]);
+  const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
   const [loading, setLoading] = useState(false);
   const [thinking, setThinking] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +54,7 @@ export default function Dashboard() {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [acting, setActing] = useState(false);
   const [space, setSpace] = useState(false);
+  const [fixingWidgets, setFixingWidgets] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
   const raf = useRef(0);
@@ -61,17 +69,43 @@ export default function Dashboard() {
   const spRef = useRef(space);
   useEffect(() => { spRef.current = space; }, [space]);
 
-  // Load + mark mounted
-  useEffect(() => {
-    try { const s = localStorage.getItem(STORAGE); if (s) setWidgets(JSON.parse(s)); } catch {}
-    setMounted(true);
-  }, []);
+  // Mark mounted
+  useEffect(() => { setMounted(true); }, []);
 
-  // Save (debounced)
+  // Save to API (debounced) + localStorage write-through cache
+  const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const widgetsRef = useRef(widgets);
+
   useEffect(() => {
-    const t = setTimeout(() => localStorage.setItem(STORAGE, JSON.stringify(widgets)), 500);
-    return () => clearTimeout(t);
-  }, [widgets]);
+    if (!mounted) return;
+    widgetsRef.current = widgets;
+    localStorage.setItem(STORAGE, JSON.stringify(widgets));
+
+    if (pendingSave.current) clearTimeout(pendingSave.current);
+    pendingSave.current = setTimeout(() => {
+      pendingSave.current = null;
+      apiPut(`/dashboards/${dashboardId}`, { widgets }).catch((e) =>
+        console.error("Failed to save dashboard:", e),
+      );
+    }, 1500);
+
+    return () => {
+      if (pendingSave.current) clearTimeout(pendingSave.current);
+    };
+  }, [widgets, dashboardId, mounted]);
+
+  // Flush pending save on unmount (navigating away from dashboard)
+  useEffect(() => {
+    return () => {
+      if (pendingSave.current) {
+        clearTimeout(pendingSave.current);
+        pendingSave.current = null;
+        apiPut(`/dashboards/${dashboardId}`, { widgets: widgetsRef.current }).catch((e) =>
+          console.error("Failed to save on unmount:", e),
+        );
+      }
+    };
+  }, [dashboardId]);
 
   // Space key
   useEffect(() => {
@@ -166,11 +200,12 @@ export default function Dashboard() {
       }
     }
 
-    // Drag? (from title bar or from widget body when not over iframe)
+    // Drag? (from title bar or from widget body when not over interactive elements)
     const dh = t.closest("[data-drag]");
     const ww = t.closest("[data-wid]");
     const isBar = !!dh;
-    const isCard = !!ww && !t.closest("iframe") && !dh;
+    const isInteractive = t.closest("input, textarea, select, button, a, [contenteditable]");
+    const isCard = !!ww && !t.closest("iframe") && !dh && !isInteractive;
 
     if ((isBar || isCard) && !spRef.current) {
       const id = dh?.getAttribute("data-drag") || ww?.getAttribute("data-wid") || "";
@@ -184,8 +219,8 @@ export default function Dashboard() {
       }
     }
 
-    // Pan — but not when clicking on UI overlays (command bar, zoom controls, etc.)
-    if ((e.button === 1 || spRef.current || !t.closest("[data-wid]")) && !t.closest(".cmd") && !t.closest(".zoom-controls")) {
+    // Pan — but not when clicking on UI overlays or interactive elements inside widgets
+    if ((e.button === 1 || spRef.current || !t.closest("[data-wid]")) && !t.closest(".cmd") && !t.closest(".zoom-controls") && !isInteractive) {
       ix.current = { t: "pan", sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
       setActing(true);
       if (!t.closest("[data-wid]")) setSelId(null);
@@ -240,21 +275,79 @@ export default function Dashboard() {
     setSelId(id);
   }, []);
 
+  // Auto-fix: send the error + broken code to AI, get a fixed version
+  const autoFix = useCallback(async (widgetId: string, errorMsg: string, brokenCode: string) => {
+    // Prevent multiple fix attempts for the same widget
+    if (fixingWidgets.has(widgetId)) return;
+    setFixingWidgets(prev => new Set(prev).add(widgetId));
+
+    const widget = wRef.current.find(w => w.id === widgetId);
+    if (!widget) {
+      setFixingWidgets(prev => { const s = new Set(prev); s.delete(widgetId); return s; });
+      return;
+    }
+
+    try {
+      const fixPrompt = `The widget "${widget.title}" crashed with this error:\n\n${errorMsg}\n\nHere is the broken JSX code:\n\`\`\`\n${brokenCode}\n\`\`\`\n\nFix the code so it doesn't crash. Keep the same functionality and appearance. Only fix the error — do not redesign the widget.`;
+
+      const res = await apiStream("/generate", {
+        prompt: fixPrompt,
+        dashboardContext: ctx(wRef.current),
+        widgetId,
+      });
+
+      if (!res.body) {
+        setFixingWidgets(prev => { const s = new Set(prev); s.delete(widgetId); return s; });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          let evt;
+          try { evt = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (evt.type === "result") {
+            // Update the widget code in-place
+            setWidgets(p => p.map(w => w.id === widgetId ? {
+              ...w,
+              code: evt.code || w.code,
+              type: evt.widgetType || w.type,
+            } : w));
+          }
+        }
+      }
+    } catch (e) {
+      console.error("Auto-fix failed:", e);
+    } finally {
+      setFixingWidgets(prev => { const s = new Set(prev); s.delete(widgetId); return s; });
+    }
+  }, [fixingWidgets]);
+
   const submit = useCallback(async (prompt: string) => {
     setLoading(true);
     setError(null);
     setThinking("");
 
     try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, dashboardContext: ctx(wRef.current), widgetId: editId }),
+      const res = await apiStream("/generate", {
+        prompt,
+        dashboardContext: ctx(wRef.current),
+        widgetId: editId,
       });
 
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error || "Generation failed");
+      if (!res.body) {
+        setError("Generation failed — no response body");
         return;
       }
 
@@ -364,7 +457,7 @@ export default function Dashboard() {
             style={{ left: w.layout.x, top: w.layout.y, width: w.layout.w, height: w.layout.h }}
             onClick={e => { e.stopPropagation(); setSelId(w.id); }}
           >
-            <Widget widget={w} onEdit={edit} onDelete={del} />
+            <Widget widget={w} onEdit={edit} onDelete={del} onRuntimeError={autoFix} isFixing={fixingWidgets.has(w.id)} dashboardId={dashboardId} serverWidgetState={initialWidgetState} />
             <div className="w-resize" data-resize={w.id}>
               <svg width="8" height="8" viewBox="0 0 8 8">
                 <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

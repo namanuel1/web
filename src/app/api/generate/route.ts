@@ -1,175 +1,192 @@
-import { spawn } from "child_process";
+import { transform } from "sucrase";
+import { runAgentLoop } from "@/lib/claude/agent-loop";
+import { verifyAuth, unauthorized } from "@/lib/api-auth";
+import { isRateLimited } from "@/lib/rate-limit";
 
-export async function POST(request: Request) {
-  const { prompt, dashboardContext, widgetId } = await request.json();
+function buildSystemPrompt(dashboardContext: string, widgetId: string | null) {
+  return `You are a widget generator for a SaaS dashboard builder with access to research tools.
 
-  const systemPrompt = `You are a dashboard widget generator. You create self-contained React components using createElement().
+WORKFLOW:
+1. If the user's request needs real-world data (stocks, weather, news, sports, etc.), use web_search and fetch_url FIRST to get current information.
+2. Use the researched data to build an accurate, data-driven widget.
+3. For simple UI widgets (clock, calculator, notes), skip research and go straight to building.
+4. Call create_widget LAST with your JSX code.
 
-Think out loud before writing code. Briefly explain:
-- What you're building
-- What data source or approach you'll use
-- Key design decisions
+CRITICAL — REAL DATA ONLY:
+- NEVER use sample, placeholder, or hardcoded fake data. Every data point in the widget must come from a real API.
+- If the user asks for stock data, weather, news, scores, etc. — you MUST find a real, working API endpoint for it.
+- Use web_search to find free/public APIs for the data the user wants.
+- Use fetch_url to verify the API actually works and returns the expected data before building the widget.
+- If after multiple search attempts you truly cannot find a working API, respond with a text message asking the user to provide an API or data source. Do NOT build a widget with fake data.
+- When you find a working API, embed the real fetched data as initial state AND set up live refresh in the widget.
 
-Then output the JSON object.
+RESEARCH TIPS:
+- web_search to discover APIs and current information
+- fetch_url to test API endpoints and get real data
+- Try multiple search queries if the first doesn't find a good API
+- Check that API responses actually contain the fields you need before building
+- You can make multiple research calls before building
 
 CURRENT DASHBOARD STATE:
 ${dashboardContext || "Empty dashboard - no widgets yet."}
 
-CRITICAL RULES — YOU MUST FOLLOW THESE EXACTLY:
+RULES FOR THE JSX CODE:
 
-1. After your thinking, output a JSON object with these fields:
-   - "code": A JavaScript function body (NOT JSX) that defines and returns a Widget component (see format below)
-   - "title": A short title for the widget (2-4 words)
-   - "description": A one-line description of what the widget does
-   - "width": suggested grid width (1-12, default 4)
-   - "height": suggested grid height (1-8, default 4)
+1. Write a standard React function component called Widget using JSX syntax.
+2. Available in scope (do NOT import these):
+   - React, useState, useEffect, useMemo, useCallback, useRef, useReducer
+   - Fragment (React.Fragment)
+   - useWidgetState(key, defaultValue) — like useState but persists across reloads.
+     Returns [value, setValue]. Use for user-editable data (notes, settings, pins).
+     Example: var _p = useWidgetState('notes', ''); var notes = _p[0], setNotes = _p[1];
+     Keep useState for ephemeral UI state (loading, hover, modals).
+3. The code must end with: export default Widget;
 
-2. CODE FORMAT — The "code" field must be a JS string that:
-   - Defines a function called Widget using the available scope
-   - Ends with: return Widget;
-   - Uses createElement() (this is React.createElement) instead of JSX
-   - Uses available hooks directly: useState, useEffect, useMemo, useCallback, useRef, useReducer
-   - Does NOT import anything — all dependencies are provided in scope
-   - NEVER use "h" as a variable name — it will collide. Use descriptive names like "height", "containerHeight", etc.
+4. STYLING:
+   - Use inline styles (JS objects)
+   - Dark green/gold theme: backgrounds #161C16 / #2B362B / #1c261b
+   - Text: #ffffff / #ACA885 / #918B76, muted: #626C66
+   - Accent: #E1CA96 (gold), secondary: #c9b482
+   - Green for positive: #4ade80, red for negative: #f87171
+   - borderRadius, subtle boxShadow, gradients for polish
+   - Root div: width:'100%', height:'100%', overflow:'hidden', boxSizing:'border-box'
+   - fontFamily: 'system-ui, -apple-system, sans-serif'
 
-3. AVAILABLE IN SCOPE (do not import these, just use them):
-   - createElement(type, props, ...children) — React.createElement
-   - Fragment — React.Fragment
-   - React — the full React object
-   - useState, useEffect, useMemo, useCallback, useRef, useReducer
+5. DATA FETCHING:
+   - For CORS-safe APIs (CoinGecko, wttr.in, jsonplaceholder, open APIs): fetch directly
+   - For APIs that BLOCK browser requests (Yahoo Finance, financial APIs, APIs without CORS): use the proxy:
+     fetch('/api/proxy?url=' + encodeURIComponent('https://the-actual-api-url.com/endpoint'))
+   - ALWAYS proxy: Yahoo Finance, Google Finance, any API you're unsure about
+   - Fetch in useEffect, store in useState, include loading + error states
+   - Add auto-refresh with setInterval where appropriate (cleanup in return)
+   - IMPORTANT: Use the real data you researched as initial/fallback values so the widget renders immediately
 
-4. createElement() SYNTAX EXAMPLES:
-   createElement('div', { style: { color: 'white' } }, 'Hello')
-   createElement('div', null, createElement('span', null, 'child1'), createElement('span', null, 'child2'))
-   createElement(Fragment, null, createElement('p', null, 'one'), createElement('p', null, 'two'))
-   createElement('svg', { width: 100, height: 100, viewBox: '0 0 100 100' }, createElement('circle', { cx: 50, cy: 50, r: 40, fill: '#8b5cf6' }))
-
-5. STYLING:
-   - Use inline styles via the style prop (JavaScript object syntax)
-   - Dark green/gold theme: backgrounds #161C16 / #2B362B / #1c261b, text #ffffff / #ACA885 / #918B76, muted #626C66
-   - Accent color: #E1CA96 (gold). Secondary accent: #c9b482
-   - Use borderRadius, subtle boxShadow, gradients for polish
-   - Widget MUST fill its container: root div should have width:'100%', height:'100%', overflow:'hidden'
-   - Use fontFamily: 'system-ui, -apple-system, sans-serif'
-
-6. DATA FETCHING:
-   - Use fetch() for any public API (crypto, weather, news, etc.)
-   - Fetch inside useEffect, store in useState
-   - Include loading and error states
-   - Add auto-refresh with setInterval where appropriate (clear in useEffect cleanup)
+6. PREVENTING UNNECESSARY RE-RENDERS — THIS IS CRITICAL:
+   - Define ALL style objects and static data OUTSIDE the Widget function or with useMemo. Never create new object literals inside the return statement.
+   - For data that refreshes (setInterval), use useRef to store the data and only call setState when the value actually changes (compare old vs new).
+   - Use useCallback for all event handlers and functions passed as props.
+   - For lists/arrays, use stable keys. Never use array index as key if items can reorder.
+   - Pattern for stable refresh:
+     const dataRef = useRef(null);
+     useEffect(() => {
+       const fetchData = () => {
+         fetch(url).then(r => r.json()).then(newData => {
+           if (JSON.stringify(newData) !== JSON.stringify(dataRef.current)) {
+             dataRef.current = newData;
+             setData(newData);
+           }
+         });
+       };
+       fetchData();
+       const timer = setInterval(fetchData, 30000);
+       return () => clearInterval(timer);
+     }, []);
 
 7. VISUALIZATIONS:
-   - Use SVG via createElement('svg', ...) for charts, graphs, gauges
-   - Use CSS for bar charts, progress bars, sparklines
-   - Use canvas via useRef + useEffect for complex renders
-   - Be creative — you can build any visualization from primitives
+   - SVG for charts, graphs, gauges
+   - CSS for bar charts, progress bars, sparklines
+   - Canvas via useRef + useEffect for complex renders
 
-8. COMPLETE EXAMPLE of the final JSON (after your thinking text):
-{
-  "code": "function Widget() {\\n  var _s1 = useState(null), data = _s1[0], setData = _s1[1];\\n  var _s2 = useState(true), loading = _s2[0], setLoading = _s2[1];\\n\\n  useEffect(function() {\\n    fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true')\\n      .then(function(r) { return r.json(); })\\n      .then(function(d) { setData(d.bitcoin); setLoading(false); })\\n      .catch(function() { setLoading(false); });\\n    var timer = setInterval(function() {\\n      fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true')\\n        .then(function(r) { return r.json(); })\\n        .then(function(d) { setData(d.bitcoin); });\\n    }, 30000);\\n    return function() { clearInterval(timer); };\\n  }, []);\\n\\n  var rootStyle = { width:'100%', height:'100%', background:'#161C16', color:'#ffffff', padding:20, fontFamily:'system-ui', display:'flex', flexDirection:'column', justifyContent:'center', borderRadius:8, boxSizing:'border-box' };\\n\\n  if (loading) return createElement('div', { style: rootStyle }, createElement('p', { style: { textAlign:'center', color:'#626C66' } }, 'Loading...'));\\n\\n  return createElement('div', { style: rootStyle },\\n    createElement('h3', { style: { margin:'0 0 8px', fontSize:14, color:'#ACA885', fontWeight:500 } }, 'Bitcoin'),\\n    createElement('div', { style: { fontSize:32, fontWeight:700, color:'#E1CA96' } }, '$' + (data ? data.usd.toLocaleString() : '--')),\\n    createElement('div', { style: { fontSize:14, color: data && data.usd_24h_change > 0 ? '#4ade80' : '#f87171', marginTop:4 } },\\n      (data && data.usd_24h_change > 0 ? '+' : '') + (data ? data.usd_24h_change.toFixed(2) : '0') + '%'\\n    )\\n  );\\n}\\nreturn Widget;",
-  "title": "BTC Price",
-  "description": "Live Bitcoin price with 24h change",
-  "width": 3,
-  "height": 3
+${widgetId ? `The user wants to MODIFY widget ${widgetId}. Update based on their request while preserving core functionality.` : "The user wants to ADD a new widget."}
+
+After researching (if needed), call the create_widget tool with your JSX code.`;
 }
 
-${widgetId ? `The user wants to modify the widget with ID: ${widgetId}. Update it based on their request while preserving core functionality.` : "The user wants to ADD a new widget."}
+function transpileAndValidate(jsx: string): { code: string; error?: undefined } | { code?: undefined; error: string } {
+  let source = jsx.trim();
+  if (!source.includes("export default")) {
+    source += "\nexport default Widget;";
+  }
 
-IMPORTANT SYNTAX RULES:
-- Use var with manual destructuring since code runs in new Function():
-  Instead of: const [val, setVal] = useState(0)
-  Use: var _s = useState(0), val = _s[0], setVal = _s[1]
-- NEVER use single-letter variable names like "h", "w", "e" — they cause collisions. Use descriptive names.
+  source = source.replace(/export\s+default\s+Widget\s*;?/g, "");
 
-Output your thinking first, then the JSON object. Do NOT wrap JSON in code fences.`;
+  try {
+    const { code: transpiled } = transform(source, {
+      transforms: ["jsx", "typescript"],
+      jsxRuntime: "classic",
+      jsxPragma: "createElement",
+      jsxFragmentPragma: "Fragment",
+      production: true,
+    });
 
-  const args = [
-    "-p",
-    prompt,
-    "--output-format",
-    "text",
-    "--system-prompt",
-    systemPrompt,
-    "--model",
-    "sonnet",
-    "--no-session-persistence",
-  ];
+    const finalCode = transpiled + "\nreturn Widget;";
 
-  const proc = spawn("claude", args, {
-    env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
-    timeout: 120_000,
-  });
+    try {
+      new Function(
+        "React", "createElement", "Fragment",
+        "useState", "useEffect", "useMemo", "useCallback", "useRef", "useReducer",
+        "useWidgetState",
+        finalCode
+      );
+    } catch (err) {
+      return { error: `Compilation failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
 
-  let stderr = "";
-  proc.stderr.on("data", (data: Buffer) => {
-    stderr += data.toString();
-  });
+    return { code: finalCode };
+  } catch (err) {
+    return { error: `JSX transpile failed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
 
+export async function POST(request: Request) {
+  // Require authentication
+  const user = await verifyAuth(request);
+  if (!user) return unauthorized();
+
+  // Rate limit: 20 generations per minute per user
+  if (isRateLimited(`generate:${user.uid}`, 20, 60_000)) {
+    return Response.json({ error: "Rate limit exceeded. Please wait before generating more widgets." }, { status: 429 });
+  }
+
+  const { prompt, dashboardContext, widgetId } = await request.json();
+
+  const systemPrompt = buildSystemPrompt(dashboardContext, widgetId);
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
-    start(controller) {
-      let fullText = "";
+    async start(controller) {
+      function send(data: Record<string, unknown>) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+      }
 
-      proc.stdout.on("data", (data: Buffer) => {
-        const chunk = data.toString();
-        fullText += chunk;
+      try {
+        const widgetResult = await runAgentLoop(systemPrompt, prompt, send);
 
-        // Send chunk as SSE for the thinking stream
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: "chunk", text: chunk })}\n\n`)
-        );
-      });
-
-      proc.on("close", (code) => {
-        if (code !== 0) {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: "error", error: stderr || `claude exited with code ${code}` })}\n\n`)
-          );
+        if (!widgetResult) {
+          send({ type: "error", error: "Widget generation failed — no widget produced. Try rephrasing your request." });
           controller.close();
           return;
         }
 
-        // Parse the JSON from the full output (thinking text precedes it)
-        try {
-          const start = fullText.indexOf("{");
-          const end = fullText.lastIndexOf("}");
-          if (start === -1 || end === -1) throw new Error("No JSON object found");
-
-          const parsed = JSON.parse(fullText.slice(start, end + 1));
-
-          if (!parsed.code && parsed.html) {
-            controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify({ type: "result", ...parsed, type_: "html" })}\n\n`)
-            );
-          } else if (!parsed.code) {
-            controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Widget response missing code" })}\n\n`)
-            );
-          } else {
-            let widgetCode = parsed.code;
-            if (!widgetCode.includes("return Widget")) {
-              widgetCode += "\nreturn Widget;";
-            }
-            controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify({ type: "result", code: widgetCode, title: parsed.title, description: parsed.description, width: parsed.width, height: parsed.height, widgetType: "react" })}\n\n`)
-            );
-          }
-        } catch {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: "error", error: "Failed to parse widget response" })}\n\n`)
-          );
+        if (!widgetResult.jsx) {
+          send({ type: "error", error: "Widget code was empty" });
+          controller.close();
+          return;
         }
 
-        controller.close();
-      });
+        const result = transpileAndValidate(widgetResult.jsx);
 
-      proc.on("error", (err) => {
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: "error", error: err.message })}\n\n`)
-        );
-        controller.close();
-      });
+        if (result.error) {
+          send({ type: "error", error: result.error });
+          controller.close();
+          return;
+        }
+
+        send({
+          type: "result",
+          code: result.code,
+          title: widgetResult.title,
+          description: widgetResult.description,
+          width: widgetResult.width,
+          height: widgetResult.height,
+          widgetType: "react",
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unknown error";
+        send({ type: "error", error: msg });
+      }
+
+      controller.close();
     },
   });
 

@@ -13,19 +13,35 @@ import React, {
 
 /* ── Error Boundary ─────────────────────────────────────────── */
 
-interface EBProps { children: ReactNode; onError?: (err: Error) => void }
+interface EBProps {
+  children: ReactNode;
+  onError?: (err: Error) => void;
+  onRetry?: () => void;
+  isFixing?: boolean;
+}
 interface EBState { error: Error | null }
 
 class WidgetErrorBoundary extends Component<EBProps, EBState> {
   state: EBState = { error: null };
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(err: Error) { this.props.onError?.(err); }
+
+  // Allow parent to reset the error state after a fix
+  resetError() { this.setState({ error: null }); }
+
   render() {
     if (this.state.error) {
       return (
         <div className="wr-error">
           <div className="wr-error-icon">!</div>
           <p className="wr-error-msg">{this.state.error.message}</p>
+          {this.props.isFixing ? (
+            <p className="wr-error-fixing">Auto-fixing...</p>
+          ) : this.props.onRetry ? (
+            <button className="wr-error-retry" onClick={this.props.onRetry}>
+              Auto-fix with AI
+            </button>
+          ) : null}
         </div>
       );
     }
@@ -33,12 +49,91 @@ class WidgetErrorBoundary extends Component<EBProps, EBState> {
   }
 }
 
+/* ── Persistent widget state (localStorage + API backed) ─────── */
+
+import { apiPut } from "@/lib/api-client";
+
+const DEBOUNCE_LS = 400;
+const DEBOUNCE_API = 2000;
+const lsTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const apiTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function readBlob(widgetId: string, serverState?: Record<string, unknown>): Record<string, unknown> {
+  // Server state is the source of truth (from Firestore)
+  if (serverState && Object.keys(serverState).length > 0) {
+    // Update localStorage cache with server data
+    try {
+      localStorage.setItem(`ws:${widgetId}`, JSON.stringify(serverState));
+    } catch { /* ignore */ }
+    return { ...serverState };
+  }
+
+  // Fall back to localStorage only if no server state provided
+  try {
+    const raw = localStorage.getItem(`ws:${widgetId}`);
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+
+  return {};
+}
+
+function writeBlob(widgetId: string, blob: Record<string, unknown>, dashboardId?: string) {
+  // Write-through localStorage cache (fast)
+  const storageKey = `ws:${widgetId}`;
+  if (lsTimers.has(storageKey)) clearTimeout(lsTimers.get(storageKey)!);
+  lsTimers.set(
+    storageKey,
+    setTimeout(() => {
+      localStorage.setItem(storageKey, JSON.stringify(blob));
+      lsTimers.delete(storageKey);
+    }, DEBOUNCE_LS),
+  );
+
+  // Persist to API (debounced, slower)
+  if (dashboardId) {
+    const apiKey = `api:${dashboardId}:${widgetId}`;
+    if (apiTimers.has(apiKey)) clearTimeout(apiTimers.get(apiKey)!);
+    apiTimers.set(
+      apiKey,
+      setTimeout(() => {
+        apiPut(`/dashboards/${dashboardId}/widget-state/${widgetId}`, { state: blob }).catch(
+          (e) => console.error("Failed to save widget state:", e),
+        );
+        apiTimers.delete(apiKey);
+      }, DEBOUNCE_API),
+    );
+  }
+}
+
+function createUseWidgetState(widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>) {
+  const blobRef = { current: readBlob(widgetId, serverState) };
+
+  return function useWidgetState<T>(key: string, defaultValue: T): [T, (v: T | ((prev: T) => T)) => void] {
+    const initial = key in blobRef.current ? (blobRef.current[key] as T) : defaultValue;
+    const [value, setValue] = useState<T>(initial);
+
+    const setter = useCallback(
+      (v: T | ((prev: T) => T)) => {
+        setValue((prev) => {
+          const next = typeof v === "function" ? (v as (prev: T) => T)(prev) : v;
+          blobRef.current[key] = next;
+          writeBlob(widgetId, { ...blobRef.current }, dashboardId);
+          return next;
+        });
+      },
+      [key],
+    );
+
+    return [value, setter];
+  };
+}
+
 /* ── Scope: what every widget gets for free ──────────────────── */
 
 const createElement = React.createElement;
 const Fragment = React.Fragment;
 
-const SCOPE: Record<string, unknown> = {
+const BASE_SCOPE: Record<string, unknown> = {
   React,
   createElement,
   Fragment,
@@ -50,16 +145,17 @@ const SCOPE: Record<string, unknown> = {
   useReducer,
 };
 
-const SCOPE_KEYS = Object.keys(SCOPE);
-const SCOPE_VALUES = Object.values(SCOPE);
-
 /* ── Compile widget code string → React component ───────────── */
 
-function compileWidget(code: string): React.ComponentType | null {
+function compileWidget(code: string, widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>): React.ComponentType | null {
   try {
-    // The code should define a function Widget() { ... } and we append return Widget
-    const fn = new Function(...SCOPE_KEYS, code);
-    const result = fn(...SCOPE_VALUES);
+    const useWidgetState = createUseWidgetState(widgetId, dashboardId, serverState);
+    const scope = { ...BASE_SCOPE, useWidgetState };
+    const scopeKeys = Object.keys(scope);
+    const scopeValues = Object.values(scope);
+
+    const fn = new Function(...scopeKeys, code);
+    const result = fn(...scopeValues);
 
     if (typeof result === "function") return result;
 
@@ -73,14 +169,57 @@ function compileWidget(code: string): React.ComponentType | null {
 
 /* ── Renderer ────────────────────────────────────────────────── */
 
-export default function WidgetRenderer({ code }: { code: string }) {
-  const compiled = useMemo(() => compileWidget(code), [code]);
+interface WidgetRendererProps {
+  code: string;
+  widgetId: string;
+  dashboardId?: string;
+  serverWidgetState?: Record<string, unknown>;
+  onRuntimeError?: (error: string, code: string) => void;
+  isFixing?: boolean;
+}
+
+export default function WidgetRenderer({ code, widgetId, dashboardId, serverWidgetState, onRuntimeError, isFixing }: WidgetRendererProps) {
+  const boundaryRef = useRef<WidgetErrorBoundary>(null);
+  const lastCodeRef = useRef(code);
+
+  // Reset error boundary when code changes (i.e. after a fix)
+  useEffect(() => {
+    if (code !== lastCodeRef.current) {
+      lastCodeRef.current = code;
+      boundaryRef.current?.resetError();
+    }
+  }, [code]);
+
+  const compiled = useMemo(
+    () => compileWidget(code, widgetId, dashboardId, serverWidgetState),
+    [code, widgetId, dashboardId, serverWidgetState],
+  );
+
+  const handleError = useCallback((err: Error) => {
+    // Don't auto-report if already fixing
+    if (!isFixing && onRuntimeError) {
+      onRuntimeError(err.message, code);
+    }
+  }, [code, isFixing, onRuntimeError]);
+
+  const handleRetry = useCallback(() => {
+    if (onRuntimeError) {
+      onRuntimeError("Widget crashed at runtime", code);
+    }
+  }, [code, onRuntimeError]);
 
   if (!compiled) {
     return (
       <div className="wr-error">
         <div className="wr-error-icon">!</div>
         <p className="wr-error-msg">Failed to compile widget</p>
+        {isFixing ? (
+          <p className="wr-error-fixing">Auto-fixing...</p>
+        ) : onRuntimeError ? (
+          <button className="wr-error-retry" onClick={() => onRuntimeError("Failed to compile widget", code)}>
+            Auto-fix with AI
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -88,7 +227,7 @@ export default function WidgetRenderer({ code }: { code: string }) {
   const WidgetComponent = compiled;
 
   return (
-    <WidgetErrorBoundary>
+    <WidgetErrorBoundary ref={boundaryRef} onError={handleError} onRetry={handleRetry} isFixing={isFixing}>
       <div className="wr-root">
         <WidgetComponent />
       </div>
