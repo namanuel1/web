@@ -1,0 +1,12 @@
+[project]
+name = "finance-researcher"
+version = "0.1.0"
+description = "MCP server for company research using Yahoo Finance"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.6",
+    "yfinance>=0.2.40",
+]
+
+[project.scripts]
+finance-researcher = "server:main"

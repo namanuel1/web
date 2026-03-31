@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "finance-researcher": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "/Users/nahomamanuel/Desktop/fiannceResearcher",
+        "python",
+        "server.py"
+      ]
+    },
+    "crypto-data": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-crypto"
+      ],
+      "env": {}
+    },
+    "crypto": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-crypto-price"
+      ]
+    }
+  }
+}
