@@ -14,10 +14,12 @@
     "firebase": "^12.11.0",
     "firebase-admin": "^13.7.0",
     "next": "16.2.1",
+    "pdfjs-dist": "^5.6.205",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-grid-layout": "^2.2.3",
     "sucrase": "^3.35.1",
+    "xlsx": "^0.18.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {

@@ -437,6 +437,7 @@ html, body {
 .cmd-open {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 7px 7px 7px 20px;
   background: rgba(22, 28, 22, .92);
@@ -450,6 +451,95 @@ html, body {
     0 0 60px rgba(225, 202, 150, .03),
     inset 0 .5px 0 rgba(225, 202, 150, .06);
   animation: cmd-in .25s var(--ease-spring);
+}
+
+.cmd-open-drop {
+  border-color: rgba(225, 202, 150, .28);
+  box-shadow:
+    0 8px 40px rgba(0, 0, 0, .4),
+    0 0 80px rgba(225, 202, 150, .08),
+    inset 0 0 0 1px rgba(225, 202, 150, .16);
+}
+
+.cmd-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cmd-attach {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid rgba(225, 202, 150, .08);
+  background: rgba(225, 202, 150, .04);
+  color: var(--white-dim);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all .15s var(--ease);
+}
+.cmd-attach:hover:not(:disabled) {
+  border-color: rgba(225, 202, 150, .18);
+  color: var(--accent);
+  background: rgba(225, 202, 150, .08);
+}
+.cmd-attach:disabled {
+  opacity: .35;
+  cursor: default;
+}
+
+.cmd-attachments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-basis: 100%;
+  order: 10;
+}
+
+.cmd-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  background: rgba(225, 202, 150, .08);
+  border: 1px solid rgba(225, 202, 150, .1);
+  border-radius: 10px;
+  color: var(--white-dim);
+  font-size: 11px;
+}
+
+.cmd-attachment-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-attachment-size {
+  color: var(--white-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd-attachment-remove {
+  background: none;
+  border: none;
+  color: var(--white-muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  opacity: .7;
+}
+.cmd-attachment-remove:hover {
+  color: var(--accent);
+  opacity: 1;
 }
 
 @keyframes cmd-in {
@@ -599,6 +689,18 @@ html, body {
 }
 .cmd-go:active:not(:disabled) { transform: scale(.93); }
 .cmd-go:disabled { opacity: .2; cursor: default; }
+
+.cmd-inline-error {
+  margin-top: 8px;
+  padding: 10px 12px;
+  min-width: 540px;
+  background: rgba(239, 68, 68, .1);
+  border: 1px solid rgba(239, 68, 68, .14);
+  border-radius: 12px;
+  color: #fca5a5;
+  font-size: 12px;
+  line-height: 1.5;
+}
 
 .cmd-spin {
   width: 15px;

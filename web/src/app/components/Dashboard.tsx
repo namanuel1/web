@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
-import PromptBar from "./PromptBar";
+import PromptBar, { type PromptAttachment } from "./PromptBar";
 import { apiPut, apiStream } from "@/lib/api-client";
 
 const STORAGE = "canvas-widgets";
@@ -40,12 +40,59 @@ interface DashboardProps {
   initialWidgetState?: Record<string, Record<string, unknown>>;
 }
 
+type ClarificationState = {
+  question: string;
+  context: string | null;
+  messageHistory: Array<{ role: "user" | "assistant"; content: string }>;
+  widgetId: string | null;
+};
+
+function appendThinkingLine(previous: string, nextLine: string): string {
+  return previous ? `${previous}\n${nextLine}` : nextLine;
+}
+
+type GenerationMessage = { role: "user" | "assistant"; content: string };
+
+function buildUserMessage(
+  prompt: string,
+  attachments: PromptAttachment[],
+): string {
+  if (attachments.length === 0) {
+    return prompt;
+  }
+
+  const attachedFiles = attachments
+    .map((attachment) => {
+      const header = [
+        `File: ${attachment.name}`,
+        `Type: ${attachment.mimeType || "text/plain"}`,
+        `Size: ${attachment.size} bytes`,
+      ].join(" | ");
+
+      return [
+        `<attached_file>`,
+        header,
+        attachment.content,
+        `</attached_file>`,
+      ].join("\n");
+    })
+    .join("\n\n");
+
+  return [
+    prompt,
+    "User-provided attached file contents are included below. Use them as source material when they are relevant to the task.",
+    attachedFiles,
+  ].join("\n\n");
+}
+
 export default function Dashboard({ dashboardId, initialWidgets, initialWidgetState }: DashboardProps) {
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
   const [loading, setLoading] = useState(false);
   const [thinking, setThinking] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [clarification, setClarification] = useState<ClarificationState | null>(null);
+  const [hasFailureState, setHasFailureState] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -334,14 +381,19 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     }
   }, [fixingWidgets]);
 
-  const submit = useCallback(async (prompt: string) => {
+  const runGeneration = useCallback(async (
+    prompt: string,
+    messages?: GenerationMessage[],
+  ) => {
     setLoading(true);
     setError(null);
-    setThinking("");
+    setHasFailureState(false);
+    setClarification(null);
 
     try {
       const res = await apiStream("/generate", {
         prompt,
+        messages,
         dashboardContext: ctx(wRef.current),
         widgetId: editId,
       });
@@ -370,8 +422,33 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
 
           if (evt.type === "chunk") {
             setThinking(prev => prev + evt.text);
+          } else if (evt.type === "suggestion") {
+            setHasFailureState(true);
+            setThinking(prev => appendThinkingLine(prev, evt.text));
+          } else if (evt.type === "no_widget") {
+            setHasFailureState(true);
           } else if (evt.type === "error") {
+            setHasFailureState(true);
             setError(evt.error);
+          } else if (evt.type === "ask_user") {
+            const question = typeof evt.question === "string" ? evt.question : "Can you clarify your request?";
+            const contextText = typeof evt.context === "string" ? evt.context : null;
+            setClarification({
+              question,
+              context: contextText,
+              messageHistory: [
+                ...(messages ?? [{ role: "user" as const, content: prompt }]),
+                { role: "assistant", content: contextText ? `${question}\n\n${contextText}` : question },
+              ],
+              widgetId: editId,
+            });
+            setThinking((prev) => {
+              let next = appendThinkingLine(prev, `Clarification needed: ${question}`);
+              if (contextText) {
+                next = appendThinkingLine(next, `Why this matters: ${contextText}`);
+              }
+              return next;
+            });
           } else if (evt.type === "result") {
             const data = evt;
             const wType = data.widgetType || data.type_ || "html";
@@ -390,8 +467,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
               const cp = pRef.current, cz = zRef.current;
               const cx = r ? (r.width / 2 - cp.x) / cz : 400;
               const cy = r ? (r.height / 2 - cp.y) / cz : 300;
-              const pw = (data.width || 4) * 100;
-              const ph = (data.height || 4) * 80;
+              const pw = Math.min(Math.max(data.width || 4, 2), 5) * 100;
+              const ph = Math.min(Math.max(data.height || 4, 2), 5) * 80;
               setWidgets(p => [...p, {
                 id: uid(),
                 title: data.title || "Widget",
@@ -410,6 +487,40 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       setLoading(false);
     }
   }, [editId]);
+
+  const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
+    setThinking("");
+    if (attachments.length > 0) {
+      setThinking(`Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"}.\n`);
+    }
+    await runGeneration(
+      prompt,
+      attachments.length > 0
+        ? [{ role: "user", content: buildUserMessage(prompt, attachments) }]
+        : undefined,
+    );
+  }, [runGeneration]);
+
+  const submitClarification = useCallback((answer: string, attachments: PromptAttachment[]) => {
+    if (!clarification) return;
+    setThinking((prev) => {
+      let next = appendThinkingLine(prev, `Your answer: ${answer}`);
+      if (attachments.length > 0) {
+        next = appendThinkingLine(
+          next,
+          `Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"} for clarification.`,
+        );
+      }
+      return next;
+    });
+    setEditId(clarification.widgetId);
+    const resumedMessages = [
+      ...clarification.messageHistory,
+      { role: "user" as const, content: buildUserMessage(answer, attachments) },
+    ];
+    setClarification(null);
+    void runGeneration(answer, resumedMessages);
+  }, [clarification, runGeneration]);
 
   // Don't render until client-side hydration is complete
   if (!mounted) return <div className="canvas" />;
@@ -543,11 +654,16 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       {/* Command bar */}
       <PromptBar
         onSubmit={submit}
+        onClarificationSubmit={submitClarification}
         isLoading={loading}
+        isAwaitingClarification={Boolean(clarification)}
+        hasFailureState={hasFailureState}
         thinking={thinking}
         editingWidgetId={editId}
         editingWidgetTitle={editWidget?.title || null}
         onCancelEdit={() => setEditId(null)}
+        clarificationQuestion={clarification?.question ?? null}
+        clarificationContext={clarification?.context ?? null}
       />
     </div>
   );

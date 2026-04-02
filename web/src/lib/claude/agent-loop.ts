@@ -1,114 +1,292 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { getToolSchemas, executeTool } from "./tools";
+import { withRetry } from "./retry";
+import { getToolSchemas, getToolByName, type WidgetDraft } from "./tools";
 
 const client = new Anthropic();
-
+const MODEL = "claude-sonnet-4-20250514";
 const MAX_TURNS = 10;
 
 type SendFn = (data: Record<string, unknown>) => void;
 
-/**
- * Runs an agentic tool loop:
- *  1. Send user prompt to Claude with all tools
- *  2. If Claude calls research tools → execute them, send results back
- *  3. Repeat until Claude calls create_widget or stops calling tools
- *  4. Return the create_widget result (or null)
- */
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function executeResearchTools(
+  toolBlocks: Anthropic.Messages.ToolUseBlock[],
+  send: SendFn,
+  signal: AbortSignal,
+): Promise<Anthropic.Messages.ToolResultBlockParam[]> {
+  return Promise.all(
+    toolBlocks.map(async (toolBlock) => {
+      const tool = getToolByName(toolBlock.name);
+      if (!tool) {
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolBlock.id,
+          content: JSON.stringify({ error: `Unknown tool: ${toolBlock.name}` }),
+          is_error: true,
+        };
+      }
+
+      const parsed = tool.validate(toolBlock.input as Record<string, unknown>);
+      if (!parsed.ok) {
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolBlock.id,
+          content: JSON.stringify({ error: parsed.error }),
+          is_error: true,
+        };
+      }
+
+      send({
+        type: "tool_started",
+        tool: toolBlock.name,
+        toolUseId: toolBlock.id,
+        readonly: tool.readonly,
+      });
+      send({ type: "chunk", text: `\nSearching: ${toolBlock.name}...` });
+
+      try {
+        const result = await tool.execute(parsed.value, { signal, send });
+        send({ type: "tool_finished", tool: toolBlock.name, toolUseId: toolBlock.id });
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolBlock.id,
+          content: result,
+        };
+      } catch (error) {
+        const message = toErrorMessage(error);
+        send({ type: "tool_failed", tool: toolBlock.name, toolUseId: toolBlock.id, error: message });
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolBlock.id,
+          content: JSON.stringify({ error: message }),
+          is_error: true,
+        };
+      }
+    }),
+  );
+}
+
 export async function runAgentLoop(
   systemPrompt: string,
   userPrompt: string,
   send: SendFn,
-): Promise<{
-  jsx: string;
-  title: string;
-  description: string;
-  width: number;
-  height: number;
-} | null> {
-  const tools = getToolSchemas();
-  const messages: Anthropic.Messages.MessageParam[] = [
-    { role: "user", content: userPrompt },
-  ];
+  initialMessages?: Anthropic.Messages.MessageParam[],
+  signal?: AbortSignal,
+): Promise<WidgetDraft | null> {
+  const messages: Anthropic.Messages.MessageParam[] = initialMessages?.length
+    ? [...initialMessages]
+    : [{ role: "user", content: userPrompt }];
 
-  let widgetResult: {
-    jsx: string;
-    title: string;
-    description: string;
-    width: number;
-    height: number;
-  } | null = null;
+  send({ type: "agent_started", model: MODEL });
 
+  let widgetResult: WidgetDraft | null = null;
+  let hasResearched = false;
+  let askedUser = false;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
-    // Stream the response
-    const stream = client.messages.stream({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 8192,
-      system: systemPrompt,
-      tools,
-      messages,
-    });
+    if (signal?.aborted) {
+      throw signal.reason ?? new Error("Aborted");
+    }
 
-    // Stream text chunks to client
-    stream.on("text", (text) => {
-      send({ type: "chunk", text });
-    });
+    send({ type: "agent_turn_started", turn: turn + 1 });
 
-    const response = await stream.finalMessage();
+    const response = await withRetry(
+      async () => {
+        const stream = client.messages.stream({
+          model: MODEL,
+          max_tokens: 8192,
+          system: systemPrompt,
+          tools: getToolSchemas(),
+          messages,
+        }, { signal });
 
-    // Collect the assistant's full response for conversation history
-    messages.push({ role: "assistant", content: response.content });
+        stream.on("text", (text) => {
+          send({ type: "chunk", text });
+        });
 
-    // Find all tool use blocks
-    const toolBlocks = response.content.filter(
-      (b): b is Anthropic.Messages.ToolUseBlock => b.type === "tool_use"
+        return stream.finalMessage();
+      },
+      {
+        label: "anthropic_turn",
+        signal,
+        onRetry: (attempt, error, delayMs) => {
+          send({
+            type: "retrying",
+            scope: "model",
+            attempt,
+            delayMs,
+            error: toErrorMessage(error),
+          });
+        },
+      },
     );
 
-    // No tool calls — Claude is done
+    messages.push({ role: "assistant", content: response.content });
+
+    const toolBlocks = response.content.filter(
+      (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
+    );
     if (toolBlocks.length === 0) {
+      send({ type: "agent_turn_finished", turn: turn + 1, outcome: "no_tools" });
       break;
     }
 
-    // Execute each tool and collect results
+    const createWidgetBlocks = toolBlocks.filter((toolBlock) => toolBlock.name === "create_widget");
+    const askUserBlocks = toolBlocks.filter((toolBlock) => toolBlock.name === "ask_user");
+    const researchBlocks = toolBlocks.filter((toolBlock) => toolBlock.name !== "create_widget" && toolBlock.name !== "ask_user");
     const toolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
 
-    for (const toolBlock of toolBlocks) {
-      const input = toolBlock.input as Record<string, unknown>;
+    if (researchBlocks.length > 0) {
+      hasResearched = true;
+      send({ type: "research_phase_started", turn: turn + 1, toolCount: researchBlocks.length });
+      toolResults.push(...await executeResearchTools(researchBlocks, send, signal ?? new AbortController().signal));
+      send({ type: "research_phase_finished", turn: turn + 1, toolCount: researchBlocks.length });
+    }
 
-      if (toolBlock.name === "create_widget") {
-        // This is the final tool — capture the widget
-        widgetResult = {
-          jsx: (input.jsx as string) || "",
-          title: (input.title as string) || "Widget",
-          description: (input.description as string) || userPrompt,
-          width: (input.width as number) || 4,
-          height: (input.height as number) || 4,
-        };
-        send({ type: "chunk", text: "\n\nBuilding widget..." });
-        toolResults.push({
-          type: "tool_result",
-          tool_use_id: toolBlock.id,
-          content: "Widget received. You can stop now.",
-        });
+    if (askUserBlocks.length > 0) {
+      if (researchBlocks.length > 0 || createWidgetBlocks.length > 0 || askUserBlocks.length > 1) {
+        for (const askUserBlock of askUserBlocks) {
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: askUserBlock.id,
+            content: JSON.stringify({
+              error: "ask_user must be called by itself and only once in a turn.",
+            }),
+            is_error: true,
+          });
+        }
       } else {
-        // Research tool — execute and feed result back
-        send({ type: "chunk", text: `\nSearching: ${toolBlock.name}...` });
-        const result = await executeTool(toolBlock.name, input);
-        toolResults.push({
-          type: "tool_result",
-          tool_use_id: toolBlock.id,
-          content: result,
-        });
+        const parsed = getToolByName("ask_user")?.validate(
+          askUserBlocks[0].input as Record<string, unknown>,
+        );
+        if (!parsed || !parsed.ok) {
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: askUserBlocks[0].id,
+            content: JSON.stringify({ error: parsed?.error ?? "Invalid ask_user payload" }),
+            is_error: true,
+          });
+        } else {
+          const askUserInput = parsed.value as { question: string; context?: string };
+          askedUser = true;
+          send({
+            type: "ask_user",
+            question: askUserInput.question,
+            context: askUserInput.context ?? null,
+          });
+          send({ type: "agent_turn_finished", turn: turn + 1, outcome: "ask_user" });
+          break;
+        }
       }
     }
 
-    // If we got the widget, no need to continue the loop
+    if (createWidgetBlocks.length > 0) {
+      if (researchBlocks.length > 0 || createWidgetBlocks.length > 1) {
+        for (const createWidgetBlock of createWidgetBlocks) {
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: createWidgetBlock.id,
+            content: JSON.stringify({
+              error: "create_widget must be called exactly once and only after research is complete.",
+            }),
+            is_error: true,
+          });
+        }
+      } else {
+        const parsed = getToolByName("create_widget")?.validate(
+          createWidgetBlocks[0].input as Record<string, unknown>,
+        );
+        if (!parsed || !parsed.ok) {
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: createWidgetBlocks[0].id,
+            content: JSON.stringify({ error: parsed?.error ?? "Invalid widget payload" }),
+            is_error: true,
+          });
+        } else {
+          widgetResult = parsed.value as WidgetDraft;
+          send({ type: "artifact_ready", turn: turn + 1 });
+          send({ type: "chunk", text: "\n\nBuilding widget..." });
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: createWidgetBlocks[0].id,
+            content: "Widget received. You can stop now.",
+          });
+        }
+      }
+    }
+
     if (widgetResult) {
       break;
     }
 
-    // Feed tool results back to Claude for the next turn
+    if (toolResults.length === 0) {
+      send({ type: "agent_turn_finished", turn: turn + 1, outcome: "no_results" });
+      break;
+    }
+
     messages.push({ role: "user", content: toolResults });
+    send({ type: "agent_turn_finished", turn: turn + 1, outcome: "tool_results" });
   }
 
+  // Sad path: no widget was produced after exhausting research.
+  // Do one final model call to explain what went wrong and offer alternatives,
+  // streamed into the same chat so the user sees a helpful response.
+  if (!widgetResult && hasResearched && !askedUser) {
+    send({ type: "agent_turn_started", turn: MAX_TURNS + 1 });
+    messages.push({
+      role: "user",
+      content:
+        "You were unable to build the requested widget. In a short, friendly response:\n" +
+        "1. Explain specifically why you couldn't build it (what data source or API was unavailable, what went wrong).\n" +
+        "2. Suggest 2-3 alternative widgets you COULD build that would be relevant and helpful to what the user was trying to accomplish.\n" +
+        "Do NOT call any tools. Just respond with text.",
+    });
+
+    try {
+      const followUp = await withRetry(
+        async () => {
+          const stream = client.messages.stream({
+            model: MODEL,
+            max_tokens: 1024,
+            system: systemPrompt,
+            messages,
+          }, { signal });
+
+          stream.on("text", (text) => {
+            send({ type: "chunk", text });
+          });
+
+          return stream.finalMessage();
+        },
+        {
+          label: "anthropic_sad_path",
+          signal,
+          onRetry: (attempt, error, delayMs) => {
+            send({
+              type: "retrying",
+              scope: "model",
+              attempt,
+              delayMs,
+              error: toErrorMessage(error),
+            });
+          },
+        },
+      );
+
+      const explanation = followUp.content
+        .filter((b): b is Anthropic.Messages.TextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+
+      send({ type: "suggestion", text: explanation });
+    } catch {
+      // If even the follow-up fails, don't crash — the user already saw the streamed chunks.
+    }
+  }
+
+  send({ type: "agent_finished", producedWidget: Boolean(widgetResult) });
   return widgetResult;
 }
