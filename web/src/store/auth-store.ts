@@ -10,7 +10,7 @@ import {
   signOut,
   type User,
 } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { getClientAuth } from "@/lib/firebase";
 
 interface AuthState {
   user: User | null;
@@ -32,6 +32,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     set({ error: null });
     try {
+      const auth = getClientAuth();
       await signInWithEmailAndPassword(auth, email, password);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Login failed";
@@ -43,6 +44,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   register: async (email, password, name) => {
     set({ error: null });
     try {
+      const auth = getClientAuth();
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name });
     } catch (e) {
@@ -55,6 +57,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   loginWithGoogle: async () => {
     set({ error: null });
     try {
+      const auth = getClientAuth();
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Google sign-in failed";
@@ -64,6 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    const auth = getClientAuth();
     await signOut(auth);
     document.cookie = "fb-auth=; path=/; max-age=0";
   },

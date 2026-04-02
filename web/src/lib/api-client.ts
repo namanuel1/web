@@ -1,8 +1,9 @@
-import { auth } from "./firebase";
+import { getClientAuth } from "./firebase";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/financeresearcher/us-central1/api";
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
+  const auth = getClientAuth();
   const user = auth.currentUser;
   if (!user) throw new Error("Not authenticated");
   const token = await user.getIdToken(); // auto-refreshes if within 5 min of expiry
