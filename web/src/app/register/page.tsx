@@ -1,26 +1,43 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth-store";
+import { getClientAuth } from "@/lib/firebase";
+import { redirectToCheckout } from "@/lib/checkout";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const plan = searchParams.get("plan");
   const { register, loginWithGoogle, error, clearError } = useAuthStore();
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+
+  async function handlePostAuth() {
+    if (plan) {
+      setRedirecting(true);
+      const auth = getClientAuth();
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) {
+        const url = await redirectToCheckout(idToken, plan);
+        window.location.href = url;
+        return;
+      }
+    }
+    router.push("/dashboards");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await register(email, password, name);
-      router.push("/dashboards");
+      await register(email, password, "");
+      await handlePostAuth();
     } catch {
       // error is set in store
-    } finally {
       setSubmitting(false);
     }
   }
@@ -29,19 +46,30 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       await loginWithGoogle();
-      router.push("/dashboards");
+      await handlePostAuth();
     } catch {
       // error is set in store
-    } finally {
       setSubmitting(false);
     }
+  }
+
+  if (redirecting) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card" style={{ textAlign: "center" }}>
+          <p className="auth-subtitle">Setting up your free trial...</p>
+        </div>
+      </div>
+    );
   }
 
   return (
     <div className="auth-page">
       <div className="auth-card">
         <h1 className="auth-title">Create account</h1>
-        <p className="auth-subtitle">Start building your dashboards</p>
+        <p className="auth-subtitle">
+          {plan ? "Create an account to start your free trial" : "Start building your dashboards"}
+        </p>
 
         {error && (
           <div className="auth-error" onClick={clearError}>
@@ -50,15 +78,6 @@ export default function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} className="auth-form">
-          <input
-            type="text"
-            placeholder="Full name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="auth-input"
-            required
-            autoFocus
-          />
           <input
             type="email"
             placeholder="Email"
@@ -101,7 +120,7 @@ export default function RegisterPage() {
 
         <p className="auth-link">
           Already have an account?{" "}
-          <a href="/login">Sign in</a>
+          <a href={plan ? `/login?plan=${plan}` : "/login"}>Sign in</a>
         </p>
       </div>
     </div>

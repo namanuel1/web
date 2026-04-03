@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
-import { apiPut, apiStream } from "@/lib/api-client";
+import { apiPatch, apiPut, apiStream } from "@/lib/api-client";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -469,14 +469,21 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
               const cy = r ? (r.height / 2 - cp.y) / cz : 300;
               const pw = Math.min(Math.max(data.width || 4, 2), 5) * 100;
               const ph = Math.min(Math.max(data.height || 4, 2), 5) * 80;
-              setWidgets(p => [...p, {
-                id: uid(),
-                title: data.title || "Widget",
-                description: data.description || prompt,
-                code: data.code || "",
-                type: wType,
-                layout: { x: snap(cx - pw / 2), y: snap(cy - ph / 2), w: pw, h: ph },
-              }]);
+              setWidgets(p => {
+                const next = [...p, {
+                  id: uid(),
+                  title: data.title || "Widget",
+                  description: data.description || prompt,
+                  code: data.code || "",
+                  type: wType,
+                  layout: { x: snap(cx - pw / 2), y: snap(cy - ph / 2), w: pw, h: ph },
+                }];
+                // Auto-name dashboard based on first widget
+                if (p.length === 0 && data.title && dashboardId) {
+                  apiPatch(`/dashboards/${dashboardId}`, { name: data.title }).catch(() => {});
+                }
+                return next;
+              });
             }
           }
         }

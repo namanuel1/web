@@ -1,5 +1,43 @@
-import { redirect } from "next/navigation";
+"use client";
+
+import { Navbar } from "@/components/landing/Navbar";
+import { Hero } from "@/components/landing/Hero";
+import { Features } from "@/components/landing/Features";
+import { UseCases } from "@/components/landing/UseCases";
+import { Plans } from "@/components/pricing/Plans";
+import { Footer } from "@/components/landing/Footer";
 
 export default function Home() {
-  redirect("/dashboards");
+  return (
+    <div className="landing-page min-h-screen bg-[#161C16] text-white antialiased">
+      <Navbar />
+      <main>
+        <Hero />
+        <Features />
+        <UseCases />
+
+        {/* Pricing */}
+        <section id="pricing" className="relative py-28 md:py-36">
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#161C16] via-[#191f19] to-[#161C16]" />
+          <div className="relative mx-auto max-w-[1080px] px-6 md:px-10">
+            <div className="mx-auto mb-16 max-w-[480px] text-center">
+              <p className="mb-4 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
+                Pricing
+              </p>
+              <h2 className="mb-4 text-[2rem] font-semibold tracking-[-0.035em] text-white md:text-[2.75rem]">
+                Start free. Build anything.
+              </h2>
+              <p className="text-[15px] leading-[1.6] text-white/35">
+                No credit card required. Upgrade as your workspace grows.
+              </p>
+            </div>
+            <div className="mx-auto max-w-[680px]">
+              <Plans />
+            </div>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </div>
+  );
 }

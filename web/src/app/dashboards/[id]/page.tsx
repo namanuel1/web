@@ -41,7 +41,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
     return (
       <div className="canvas" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, color: "var(--white-muted)", fontSize: 14 }}>
         <p>Failed to load dashboard: {error}</p>
-        <button className="dash-card-action" onClick={() => router.push("/dashboards")}>
+        <button className="rounded-lg border border-white/[0.08] bg-transparent px-4 py-2 text-[12px] text-white/50 cursor-pointer transition-colors hover:border-white/[0.15] hover:text-white/80" onClick={() => router.push("/dashboards")}>
           Back to dashboards
         </button>
       </div>

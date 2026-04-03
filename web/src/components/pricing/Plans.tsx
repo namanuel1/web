@@ -1,0 +1,153 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
+import { getClientAuth } from "@/lib/firebase";
+import { useAuthStore } from "@/store/auth-store";
+import { redirectToCheckout } from "@/lib/checkout";
+
+export function Plans() {
+  return (
+    <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2">
+      <PlanCard
+        name="Monthly"
+        price="$9.99"
+        period="/month"
+        lookupKey="monthly"
+        ctaLabel="Start 7-day free trial"
+        features={[
+          "7-day free trial",
+          "Unlimited dashboards",
+          "AI due diligence reports",
+          "Real-time stock data",
+        ]}
+      />
+      <PlanCard
+        name="Yearly"
+        price="$49.99"
+        period="/year"
+        badge="Save 5 months"
+        lookupKey="yearly"
+        ctaLabel="Start 7-day free trial"
+        featured
+        features={[
+          "7-day free trial",
+          "Everything in Monthly",
+          "5 months free",
+        ]}
+      />
+    </div>
+  );
+}
+
+function PlanCard({
+  name,
+  price,
+  period,
+  features,
+  lookupKey,
+  ctaLabel,
+  badge,
+  featured,
+}: {
+  name: string;
+  price: string;
+  period: string;
+  features: string[];
+  lookupKey: string;
+  ctaLabel: string;
+  badge?: string;
+  featured?: boolean;
+}) {
+  const [loading, setLoading] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const router = useRouter();
+
+  const handleCheckout = async () => {
+    if (!user) {
+      router.push(`/register?plan=${lookupKey}`);
+      return;
+    }
+
+    if (!user.emailVerified) {
+      alert("Please verify your email address before subscribing.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const auth = getClientAuth();
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error("Unauthorized. Please log in.");
+
+      const url = await redirectToCheckout(idToken, lookupKey);
+      window.location.href = url;
+    } catch (error) {
+      console.error("Checkout error:", error);
+      alert(error instanceof Error ? error.message : "Failed to start checkout. Please try again.");
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className={`relative flex flex-col rounded-[20px] border p-7 md:p-8 transition-all duration-500 ${
+        featured
+          ? "border-[#E1CA96]/20 bg-[#1f281f] shadow-[0_0_40px_rgba(225,202,150,0.04)]"
+          : "border-white/[0.06] bg-[#1c241c]"
+      }`}
+    >
+      {badge && (
+        <span className="absolute -top-3 right-6 inline-flex items-center rounded-full bg-[#E1CA96] px-3 py-1 text-[11px] font-semibold text-[#111] shadow-sm">
+          {badge}
+        </span>
+      )}
+
+      {/* Plan name + price */}
+      <div className="mb-7">
+        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.25em] text-white/25">
+          {name}
+        </p>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-[2.5rem] font-semibold tracking-[-0.03em] text-white md:text-[3rem]">
+            {price}
+          </span>
+          <span className="text-[15px] text-white/30">{period}</span>
+        </div>
+      </div>
+
+      {/* Features */}
+      <ul className="mb-8 space-y-3">
+        {features.map((feat) => (
+          <li key={feat} className="flex items-start gap-3 text-[14px] text-white/45">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E1CA96]/[0.08] ring-1 ring-[#E1CA96]/[0.1]">
+              <Check className="h-3 w-3 text-[#E1CA96]/80" />
+            </span>
+            {feat}
+          </li>
+        ))}
+      </ul>
+
+      {/* CTA */}
+      <div className="mt-auto space-y-3">
+        <p className="text-[12px] text-white/20">
+          {featured
+            ? "Best value for teams shipping every week. 7-day free trial included."
+            : "Flexible option when you need research on demand. Try free for 7 days."}
+        </p>
+        <button
+          onClick={handleCheckout}
+          disabled={loading}
+          className={`w-full rounded-xl py-3.5 text-[15px] font-semibold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
+            featured
+              ? "bg-[#E1CA96] text-[#111] hover:bg-[#d6bf88]"
+              : "bg-white/[0.06] text-white/70 ring-1 ring-white/[0.08] hover:bg-white/[0.1] hover:text-white/90"
+          }`}
+        >
+          {loading ? "Loading..." : ctaLabel}
+        </button>
+      </div>
+    </div>
+  );
+}

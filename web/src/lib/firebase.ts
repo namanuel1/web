@@ -1,8 +1,7 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
+import { getFirestore, type Firestore } from "firebase/firestore";
 
-// Auth-only Firebase client config.
-// NO Firestore imports — all data access goes through the authenticated backend API.
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
@@ -11,6 +10,7 @@ const firebaseConfig = {
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
 
 function assertFirebaseClientConfig(): void {
   if (!firebaseConfig.apiKey || !firebaseConfig.authDomain || !firebaseConfig.projectId) {
@@ -42,4 +42,13 @@ export function getClientAuth(): Auth {
 
   authInstance = getAuth(getClientApp());
   return authInstance;
+}
+
+export function getClientFirestore(): Firestore {
+  if (dbInstance) {
+    return dbInstance;
+  }
+
+  dbInstance = getFirestore(getClientApp());
+  return dbInstance;
 }

@@ -1,25 +1,43 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth-store";
+import { getClientAuth } from "@/lib/firebase";
+import { redirectToCheckout } from "@/lib/checkout";
 
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const plan = searchParams.get("plan");
   const { login, loginWithGoogle, error, clearError } = useAuthStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+
+  async function handlePostAuth() {
+    if (plan) {
+      setRedirecting(true);
+      const auth = getClientAuth();
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) {
+        const url = await redirectToCheckout(idToken, plan);
+        window.location.href = url;
+        return;
+      }
+    }
+    router.push("/dashboards");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     try {
       await login(email, password);
-      router.push("/dashboards");
+      await handlePostAuth();
     } catch {
       // error is set in store
-    } finally {
       setSubmitting(false);
     }
   }
@@ -28,12 +46,21 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await loginWithGoogle();
-      router.push("/dashboards");
+      await handlePostAuth();
     } catch {
       // error is set in store
-    } finally {
       setSubmitting(false);
     }
+  }
+
+  if (redirecting) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card" style={{ textAlign: "center" }}>
+          <p className="auth-subtitle">Setting up your free trial...</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -92,7 +119,7 @@ export default function LoginPage() {
 
         <p className="auth-link">
           Don&apos;t have an account?{" "}
-          <a href="/register">Create one</a>
+          <a href={plan ? `/register?plan=${plan}` : "/register"}>Create one</a>
         </p>
       </div>
     </div>

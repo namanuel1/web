@@ -4,6 +4,9 @@ import rateLimit from "express-rate-limit";
 import { requireAuth } from "./middleware/auth.js";
 import dashboardRoutes from "./routes/dashboards.js";
 import generateRoutes from "./routes/generate.js";
+import checkoutRoutes from "./routes/checkout.js";
+import webhookRoutes from "./routes/webhooks.js";
+import subscriptionRoutes from "./routes/subscription.js";
 
 const app = express();
 
@@ -20,7 +23,12 @@ app.use(
   }),
 );
 
-// Body parsing with size limit
+// Webhook route — must be mounted BEFORE the json body parser.
+// Firebase Cloud Functions automatically provides req.rawBody as a Buffer,
+// so no express.raw() wrapper is needed.
+app.use("/webhooks", webhookRoutes);
+
+// Body parsing with size limit (for all other routes)
 app.use(express.json({ limit: "5mb" }));
 
 // Rate limiters
@@ -45,9 +53,15 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
+// Checkout routes require their own auth (Bearer token verified in handler)
+app.use("/checkout", checkoutRoutes);
+
 // All other routes require authentication
 app.use(requireAuth);
 app.use(generalLimiter);
+
+// Subscription status
+app.use("/subscription", subscriptionRoutes);
 
 // Dashboard CRUD
 app.use("/dashboards", dashboardRoutes);

@@ -1,4 +1,6 @@
-*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+@import "tailwindcss";
+
+/* Tailwind's preflight handles box-sizing, margin, and padding resets */
 
 :root {
   --black: #161C16;
@@ -40,8 +42,33 @@ html, body {
   background: var(--black);
   color: var(--white);
   font-family: var(--font);
-  overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+html.overflow-hidden, html.overflow-hidden body {
+  overflow: hidden;
+}
+
+/* Landing page — allow scroll, smooth behavior */
+html:has(.landing-page) {
+  overflow: auto;
+  scroll-behavior: smooth;
+}
+html:has(.landing-page) body {
+  overflow: auto;
+}
+
+/* Dashboard/canvas pages — lock scroll */
+html:has(.canvas) {
+  overflow: hidden;
+}
+html:has(.canvas) body {
+  overflow: hidden;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
 }
 
 ::selection {
@@ -972,101 +999,4 @@ html, body {
   color: var(--white); border-color: rgba(255,255,255,.2);
 }
 
-/* ═══════════════════════════════════════
-   DASHBOARD LIST
-   ═══════════════════════════════════════ */
 
-.dash-page {
-  width: 100%; min-height: 100vh;
-  background: var(--black);
-  padding: 80px 24px 40px;
-  font-family: system-ui, -apple-system, sans-serif;
-}
-
-.dash-container {
-  max-width: 960px; margin: 0 auto;
-}
-
-.dash-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 32px;
-}
-
-.dash-title {
-  font-size: 20px; font-weight: 600; color: var(--white);
-}
-
-.dash-new-btn {
-  padding: 10px 20px;
-  background: var(--accent); color: var(--black);
-  border: none; border-radius: 10px;
-  font-size: 13px; font-weight: 600;
-  cursor: pointer; transition: opacity .2s;
-}
-.dash-new-btn:hover { opacity: .9; }
-
-.dash-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-}
-
-.dash-card {
-  padding: 20px;
-  background: var(--surface);
-  border: 1px solid rgba(255,255,255,.06);
-  border-radius: 14px;
-  cursor: pointer;
-  transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s;
-}
-.dash-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card-hover);
-  border-color: rgba(225, 202, 150, .2);
-}
-
-.dash-card-name {
-  font-size: 15px; font-weight: 600; color: var(--white);
-  margin-bottom: 6px;
-}
-
-.dash-card-meta {
-  font-size: 12px; color: var(--white-muted);
-}
-
-.dash-card-actions {
-  display: flex; gap: 8px; margin-top: 14px;
-}
-
-.dash-card-action {
-  padding: 4px 10px;
-  background: transparent; color: var(--white-muted);
-  border: 1px solid rgba(255,255,255,.08);
-  border-radius: 6px; font-size: 11px;
-  cursor: pointer; transition: all .2s;
-}
-.dash-card-action:hover {
-  color: var(--white); border-color: rgba(255,255,255,.2);
-}
-.dash-card-action-del:hover {
-  color: var(--danger); border-color: rgba(239,68,68,.3);
-}
-
-.dash-empty {
-  text-align: center; padding: 80px 20px;
-  color: var(--white-muted); font-size: 14px;
-}
-
-.dash-loading {
-  text-align: center; padding: 80px 20px;
-  color: var(--white-muted); font-size: 14px;
-}
-
-/* Rename input inline */
-.dash-rename-input {
-  background: var(--black); color: var(--white);
-  border: 1px solid var(--accent);
-  border-radius: 6px; padding: 4px 8px;
-  font-size: 14px; font-weight: 600;
-  outline: none; width: 100%;
-}
