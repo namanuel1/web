@@ -3,12 +3,14 @@
 import { useRef, useEffect, useState } from "react";
 
 const FRAME_INDICES = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10,        // empty canvas + typing
-  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, // typing + submit
-  22, 24, 26, 28, 30, 33, 36, 39, 42, 45, // AI building (skip dupes)
-  48, 50, 52, 55, 58, 60,                  // building continued
-  70, 70, 70, 70, 70, 70, 70, 70,         // widget appearing
-  70, 70, 70, 70, 70                        // final full-size widget
+  1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
+  5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,                       // typing (12)
+  11, 11, 11, 11,                                               // full text "tracker" — linger (4)
+  15, 16, 17, 18, 19, 20,                                       // submit + AI starts building (6)
+  22, 24, 26, 28, 30, 33, 36, 39, 42, 45,                      // AI building (10)
+  48, 50, 52, 55, 58, 60,                                       // building continued (6)
+  70, 70, 70, 70, 70, 70, 70, 70,                              // widget appearing (8)
+  70, 70, 70, 70, 70                                            // final full-size widget (5)
 ];
 
 const TOTAL = FRAME_INDICES.length;
@@ -20,9 +22,9 @@ const frameSrc = (i: number) =>
   `/workflow-frames/frame_${String(i).padStart(3, "0")}.png`;
 
 const steps = [
-  { label: "Start with an empty canvas", start: 0, end: 0.13 },
-  { label: "Describe what you want", start: 0.13, end: 0.27 },
-  { label: "AI builds your widget", start: 0.27, end: 0.8 },
+  { label: "Start with an empty canvas", start: 0, end: 0.14 },
+  { label: "Describe what you want", start: 0.14, end: 0.41 },
+  { label: "AI builds your widget", start: 0.41, end: 0.8 },
   { label: "Widget is live", start: 0.8, end: 1.0 },
 ];
 
@@ -64,6 +66,25 @@ export function HowItWorks() {
 
   const activeFrameNum = FRAME_INDICES[frameIdx];
 
+  // Zoom in on chat box during typing, zoom out when AI builds
+  const zoomScale = (() => {
+    if (progress < 0.08) {
+      // Ease into zoom during empty canvas
+      return 1 + (progress / 0.08) * 0.45;
+    } else if (progress < 0.36) {
+      // Hold zoomed in during typing + submit
+      return 1.45;
+    } else if (progress < 0.48) {
+      // Ease back out as AI starts building
+      const t = (progress - 0.36) / 0.12;
+      return 1.45 - t * 0.45;
+    }
+    return 1;
+  })();
+
+  // Anchor zoom at the bottom so the chat box stays fully visible
+  const zoomOrigin = progress < 0.48 ? "50% 100%" : "50% 50%";
+
   return (
     <section
       ref={sectionRef}
@@ -87,7 +108,14 @@ export function HowItWorks() {
           {/* Frame display — all unique frames stacked, toggle visibility */}
           <div className="relative mx-auto max-w-[820px]">
             <div className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-2xl shadow-black/50">
-              <div className="relative w-full" style={{ aspectRatio: "16/9" }}>
+              <div
+                className="relative w-full transition-transform duration-300 ease-out"
+                style={{
+                  aspectRatio: "16/9",
+                  transform: `scale(${zoomScale})`,
+                  transformOrigin: zoomOrigin,
+                }}
+              >
                 {UNIQUE_FRAMES.map((frameNum) => (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
