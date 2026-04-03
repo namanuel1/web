@@ -352,7 +352,7 @@ export default function SettingsPage() {
             <BillingSection subscription={subscription} />
             <AccountSection
               user={{ email: user?.email || null, displayName: user?.displayName || null }}
-              onLogout={logout}
+              onLogout={async () => { await logout(); router.push("/"); }}
             />
           </div>
         </div>
