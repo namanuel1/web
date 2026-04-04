@@ -51,6 +51,17 @@ function appendThinkingLine(previous: string, nextLine: string): string {
   return previous ? `${previous}\n${nextLine}` : nextLine;
 }
 
+function blurActiveEditor() {
+  const active = document.activeElement;
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+    active.blur();
+  }
+}
+
+function isEditingTarget(target: HTMLElement) {
+  return !!target.closest(".tw-root");
+}
+
 type GenerationMessage = { role: "user" | "assistant"; content: string };
 
 function buildUserMessage(
@@ -102,6 +113,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   const [acting, setActing] = useState(false);
   const [space, setSpace] = useState(false);
   const [fixingWidgets, setFixingWidgets] = useState<Set<string>>(new Set());
+  const [textFocusId, setTextFocusId] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
   const raf = useRef(0);
@@ -232,6 +244,15 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     const vp = ref.current!;
     const ws = wRef.current;
     const p = pRef.current;
+    const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".toolbox");
+
+    if (!isEditingTarget(t)) {
+      blurActiveEditor();
+    }
+
+    if (!t.closest("[data-wid]") && !isOverlay) {
+      setSelId(null);
+    }
 
     // Resize?
     const rh = t.closest("[data-resize]");
@@ -239,6 +260,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       const id = rh.getAttribute("data-resize")!;
       const w = ws.find(w => w.id === id);
       if (w) {
+        blurActiveEditor();
         ix.current = { t: "resize", id, sx: e.clientX, sy: e.clientY, ww: w.layout.w, wh: w.layout.h };
         setActing(true); setSelId(id);
         vp.setPointerCapture(e.pointerId);
@@ -267,10 +289,9 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     }
 
     // Pan — but not when clicking on UI overlays or interactive elements inside widgets
-    if ((e.button === 1 || spRef.current || !t.closest("[data-wid]")) && !t.closest(".cmd") && !t.closest(".zoom-controls") && !isInteractive) {
+    if ((e.button === 1 || spRef.current || !t.closest("[data-wid]")) && !isOverlay && !isInteractive) {
       ix.current = { t: "pan", sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
       setActing(true);
-      if (!t.closest("[data-wid]")) setSelId(null);
       vp.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
@@ -289,15 +310,15 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         setPan({ x: i.px + (cx - i.sx), y: i.py + (cy - i.sy) });
       } else if (i.t === "drag") {
         const z = zRef.current;
-        let x = snap(i.wx + (cx - i.sx) / z);
-        let y = snap(i.wy + (cy - i.sy) / z);
+        const x = snap(i.wx + (cx - i.sx) / z);
+        const y = snap(i.wy + (cy - i.sy) / z);
         setWidgets(prev => prev.map(w => w.id === i.id ? { ...w, layout: { ...w.layout, x, y } } : w));
         const w = wRef.current.find(w => w.id === i.id);
         if (w) setGuides(calcGuides(i.id, x, y, w.layout.w, w.layout.h));
       } else if (i.t === "resize") {
         const z = zRef.current;
-        let w = snap(Math.max(180, i.ww + (cx - i.sx) / z));
-        let h = snap(Math.max(120, i.wh + (cy - i.sy) / z));
+        const w = snap(Math.max(180, i.ww + (cx - i.sx) / z));
+        const h = snap(Math.max(120, i.wh + (cy - i.sy) / z));
         setWidgets(prev => prev.map(wg => wg.id === i.id ? { ...wg, layout: { ...wg.layout, w, h } } : wg));
       }
     });
@@ -315,11 +336,50 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     setWidgets(p => p.filter(w => w.id !== id));
     setEditId(p => p === id ? null : p);
     setSelId(p => p === id ? null : p);
+    setTextFocusId(p => p === id ? null : p);
   }, []);
 
   const edit = useCallback((id: string) => {
     setEditId(id);
     setSelId(id);
+  }, []);
+
+  const updateTextWidget = useCallback((id: string, text: string) => {
+    setWidgets((prev) => prev.map((widget) => (
+      widget.id === id
+        ? {
+            ...widget,
+            code: text,
+            description: text.trim() ? text.slice(0, 140) : "Empty text box",
+          }
+        : widget
+    )));
+  }, []);
+
+  const createTextWidget = useCallback(() => {
+    const r = ref.current?.getBoundingClientRect();
+    const cp = pRef.current;
+    const cz = zRef.current;
+    const width = 360;
+    const height = 180;
+    const cx = r ? (r.width / 2 - cp.x) / cz : 400;
+    const cy = r ? (r.height / 2 - cp.y) / cz : 300;
+    const id = uid();
+
+    setWidgets((prev) => [
+      ...prev,
+      {
+        id,
+        title: "Text",
+        description: "Empty text box",
+        code: "",
+        type: "text",
+        layout: { x: snap(cx - width / 2), y: snap(cy - height / 2), w: width, h: height },
+      },
+    ]);
+    setSelId(id);
+    setEditId(null);
+    setTextFocusId(id);
   }, []);
 
   // Auto-fix: send the error + broken code to AI, get a fixed version
@@ -493,7 +553,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     } finally {
       setLoading(false);
     }
-  }, [editId]);
+  }, [dashboardId, editId]);
 
   const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
     setThinking("");
@@ -571,11 +631,23 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
           <div
             key={w.id}
             data-wid={w.id}
-            className={`w-wrap ${selId === w.id ? "w-wrap-selected" : ""} ${dragId === w.id ? "w-wrap-dragging" : ""}`}
+            className={`w-wrap ${w.type === "text" ? "w-wrap-text" : ""} ${selId === w.id ? "w-wrap-selected" : ""} ${dragId === w.id ? "w-wrap-dragging" : ""}`}
             style={{ left: w.layout.x, top: w.layout.y, width: w.layout.w, height: w.layout.h }}
             onClick={e => { e.stopPropagation(); setSelId(w.id); }}
           >
-            <Widget widget={w} onEdit={edit} onDelete={del} onRuntimeError={autoFix} isFixing={fixingWidgets.has(w.id)} dashboardId={dashboardId} serverWidgetState={initialWidgetState} />
+            <Widget
+              widget={w}
+              isSelected={selId === w.id}
+              onEdit={edit}
+              onDelete={del}
+              onTextChange={updateTextWidget}
+              onRuntimeError={autoFix}
+              isFixing={fixingWidgets.has(w.id)}
+              dashboardId={dashboardId}
+              serverWidgetState={initialWidgetState}
+              shouldAutoFocusText={textFocusId === w.id}
+              onTextAutoFocusDone={(id) => setTextFocusId((current) => current === id ? null : current)}
+            />
             <div className="w-resize" data-resize={w.id}>
               <svg width="8" height="8" viewBox="0 0 8 8">
                 <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -650,6 +722,19 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         </button>
       </div>
 
+      <div className="toolbox" onPointerDown={e => e.stopPropagation()}>
+        <button className="toolbox-text-button" onClick={createTextWidget} title="Text">
+          <span className="toolbox-text-hint">Text</span>
+          <span className="toolbox-text-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 6h16" />
+              <path d="M12 6v12" />
+              <path d="M8 18h8" />
+            </svg>
+          </span>
+        </button>
+      </div>
+
       {/* Error toast */}
       {error && (
         <div className="error-toast">
@@ -670,7 +755,6 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         editingWidgetTitle={editWidget?.title || null}
         onCancelEdit={() => setEditId(null)}
         clarificationQuestion={clarification?.question ?? null}
-        clarificationContext={clarification?.context ?? null}
       />
     </div>
   );

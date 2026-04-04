@@ -221,7 +221,6 @@ interface PromptBarProps {
   editingWidgetTitle: string | null;
   onCancelEdit: () => void;
   clarificationQuestion: string | null;
-  clarificationContext: string | null;
 }
 
 export default function PromptBar({
@@ -235,7 +234,6 @@ export default function PromptBar({
   editingWidgetTitle,
   onCancelEdit,
   clarificationQuestion,
-  clarificationContext,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);

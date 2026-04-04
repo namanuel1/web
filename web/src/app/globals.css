@@ -129,6 +129,9 @@ html:has(.canvas) body {
 .w-wrap-selected > .w-card {
   box-shadow: var(--shadow-selected);
 }
+.w-wrap-selected > .w-card-text {
+  box-shadow: none;
+}
 
 .w-wrap-dragging {
   z-index: 9000 !important;
@@ -157,6 +160,22 @@ html:has(.canvas) body {
 }
 .w-wrap:hover .w-resize { opacity: .6; }
 .w-resize:hover { opacity: 1 !important; color: var(--accent); }
+
+.w-wrap-text .w-resize {
+  right: -8px;
+  bottom: -8px;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(225, 202, 150, .14);
+  border-radius: 999px;
+  background: rgba(22, 28, 22, .82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.w-wrap-text:hover .w-resize,
+.w-wrap-text.w-wrap-selected .w-resize {
+  opacity: 1;
+}
 
 /* ═══════════════════════════════════════
    WIDGET CARD — borderless, shadow-only
@@ -289,6 +308,96 @@ html:has(.canvas) body {
 }
 .w-card:not(:hover):not(.w-wrap-selected .w-card) .wr-root {
   border-radius: var(--radius);
+}
+
+.w-card-text {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.tw-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 20px 22px;
+  border: none;
+  outline: none;
+  border-radius: 22px;
+  background: transparent;
+  transition:
+    outline-color .18s var(--ease),
+    transform .18s var(--ease);
+}
+.tw-root-selected {
+  outline: 1px dashed rgba(225, 202, 150, .34);
+}
+
+.tw-controls {
+  position: absolute;
+  top: -18px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity .16s var(--ease), transform .16s var(--ease);
+  pointer-events: none;
+}
+.w-wrap:hover .tw-controls,
+.tw-controls-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.tw-control {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(225, 202, 150, .16);
+  border-radius: 999px;
+  background: rgba(22, 28, 22, .88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--white-dim);
+  transition: border-color .15s var(--ease), color .15s var(--ease), background .15s var(--ease), transform .15s var(--ease);
+}
+.tw-control:hover {
+  border-color: rgba(225, 202, 150, .34);
+  color: var(--accent);
+  background: rgba(32, 40, 32, .94);
+}
+.tw-control:active {
+  transform: scale(.94);
+}
+.tw-control-drag {
+  cursor: grab;
+}
+.tw-control-drag:active {
+  cursor: grabbing;
+}
+
+.tw-input {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: rgba(250, 246, 238, .98);
+  font: 500 30px/1.18 var(--font);
+  letter-spacing: -.04em;
+  overflow: auto;
+  text-wrap: balance;
+}
+.tw-input::placeholder {
+  color: rgba(244, 240, 232, .26);
 }
 
 .wr-error {
@@ -855,6 +964,86 @@ html:has(.canvas) body {
 }
 
 /* ═══════════════════════════════════════
+   RIGHT TOOLBOX
+   ═══════════════════════════════════════ */
+
+.toolbox {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 10000;
+}
+
+.toolbox-text-button {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(225, 202, 150, .1);
+  border-radius: 12px;
+  background: rgba(18, 23, 18, .74);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(225, 202, 150, .92);
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .14);
+  transition:
+    transform .18s var(--ease),
+    border-color .18s var(--ease),
+    box-shadow .18s var(--ease),
+    color .18s var(--ease);
+}
+.toolbox-text-button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(225, 202, 150, .18);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .16);
+  color: var(--accent);
+}
+.toolbox-text-button:active {
+  transform: translateY(0) scale(.98);
+}
+
+.toolbox-text-icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toolbox-text-hint {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px 9px;
+  border: 1px solid rgba(225, 202, 150, .12);
+  border-radius: 9px;
+  background: rgba(18, 23, 18, .94);
+  color: var(--white-dim);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s var(--ease);
+}
+.toolbox-text-button:hover .toolbox-text-hint {
+  opacity: 1;
+  transition-delay: .45s;
+}
+
+@media (max-width: 900px) {
+  .toolbox {
+    top: auto;
+    right: 16px;
+    bottom: 84px;
+  }
+}
+
+/* ═══════════════════════════════════════
    SCROLLBAR
    ═══════════════════════════════════════ */
 
@@ -998,5 +1187,3 @@ html:has(.canvas) body {
 .app-header-logout:hover {
   color: var(--white); border-color: rgba(255,255,255,.2);
 }
-
-
