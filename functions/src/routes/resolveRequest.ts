@@ -1,0 +1,187 @@
+import { Router } from "express";
+import Anthropic from "@anthropic-ai/sdk";
+import type { DashboardContextPayload } from "../lib/agent/dashboardContext.js";
+import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.js";
+
+const router = Router();
+const client = new Anthropic();
+const MODEL = process.env.INTENT_RESOLVER_MODEL || "claude-3-5-haiku-latest";
+
+type ResolveAction =
+  | "create_new"
+  | "edit_widget"
+  | "edit_text"
+  | "edit_text_layout"
+  | "ask_click";
+
+type ResolveResponse =
+  | { action: "create_new" }
+  | { action: "ask_click"; reason: string }
+  | { action: "edit_widget" | "edit_text" | "edit_text_layout"; targetId: string };
+
+function isDashboardContextPayload(input: unknown): input is DashboardContextPayload {
+  return !!input && typeof input === "object" && Array.isArray((input as DashboardContextPayload).items);
+}
+
+function extractTextContent(response: Anthropic.Messages.Message): string {
+  return response.content
+    .filter((block): block is Anthropic.Messages.TextBlock => block.type === "text")
+    .map((block) => block.text)
+    .join("")
+    .trim();
+}
+
+function stripCodeFence(text: string): string {
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : text;
+}
+
+function normalizeResponse(
+  parsed: unknown,
+  context: DashboardContextPayload,
+): ResolveResponse {
+  if (!parsed || typeof parsed !== "object") {
+    return {
+      action: "ask_click",
+      reason: "I couldn't confidently tell what you wanted to change. Click the element you mean, or ask me to create a new one.",
+    };
+  }
+
+  const action = typeof (parsed as { action?: unknown }).action === "string"
+    ? ((parsed as { action: string }).action as ResolveAction)
+    : null;
+  const targetId = typeof (parsed as { targetId?: unknown }).targetId === "string"
+    ? (parsed as { targetId: string }).targetId
+    : null;
+  const reason = typeof (parsed as { reason?: unknown }).reason === "string"
+    ? (parsed as { reason: string }).reason.trim()
+    : "";
+
+  if (!action || !["create_new", "edit_widget", "edit_text", "edit_text_layout", "ask_click"].includes(action)) {
+    return {
+      action: "ask_click",
+      reason: "I couldn't confidently tell what you wanted to change. Click the element you mean, or ask me to create a new one.",
+    };
+  }
+
+  if (action === "create_new") {
+    return { action };
+  }
+
+  if (action === "ask_click") {
+    return {
+      action,
+      reason: reason || "I couldn't confidently tell which canvas element you meant. Click it and try again, or say 'create a new one'.",
+    };
+  }
+
+  if (!targetId) {
+    return {
+      action: "ask_click",
+      reason: "I couldn't confidently tell which canvas element you meant. Click it and try again, or say 'create a new one'.",
+    };
+  }
+
+  const target = context.items.find((item) => item.id === targetId);
+  if (!target) {
+    return {
+      action: "ask_click",
+      reason: "I couldn't match that request to a current canvas element. Click it and try again, or say 'create a new one'.",
+    };
+  }
+
+  if (action === "edit_widget" && target.kind !== "widget") {
+    return {
+      action: "ask_click",
+      reason: "That request points to a text annotation, not a widget. Click the exact element you want, or tell me to rewrite the note instead.",
+    };
+  }
+
+  if ((action === "edit_text" || action === "edit_text_layout") && target.kind !== "text_annotation") {
+    return {
+      action: "ask_click",
+      reason: "That request points to a widget, not a text annotation. Click the exact element you want, or describe the widget more specifically.",
+    };
+  }
+
+  return { action, targetId };
+}
+
+router.post("/", async (req, res) => {
+  const { prompt, dashboardContext, selectedId } = req.body;
+
+  if (!prompt || typeof prompt !== "string") {
+    res.status(400).json({ error: "prompt is required" });
+    return;
+  }
+
+  if (!isDashboardContextPayload(dashboardContext)) {
+    res.status(400).json({ error: "dashboardContext is required" });
+    return;
+  }
+
+  try {
+    const availableElements = dashboardContext.items.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      widgetType: item.widgetType,
+      title: item.title,
+      description: item.description,
+      region: item.region,
+      textRole: item.textRole ?? null,
+      textContent: item.textContent ?? null,
+    }));
+
+    const response = await client.messages.create({
+      model: MODEL,
+      max_tokens: 400,
+      system:
+        "You are an intent resolver for a dashboard canvas builder.\n" +
+        "Your only job is to decide what the user wants to do with the current dashboard context.\n" +
+        "Return JSON only. No markdown, no prose, no code fences.\n\n" +
+        "Allowed actions:\n" +
+        '- {"action":"create_new"}\n' +
+        '- {"action":"edit_widget","targetId":"..."}\n' +
+        '- {"action":"edit_text","targetId":"..."}\n' +
+        '- {"action":"edit_text_layout","targetId":"..."}\n' +
+        '- {"action":"ask_click","reason":"..."}\n\n' +
+        "Rules:\n" +
+        "- Use the user's wording first, then use canvas context to resolve references.\n" +
+        "- Treat a selected element as a hint, not a command. Do not override explicit language just because something is selected.\n" +
+        "- If the user clearly wants a new widget, return create_new.\n" +
+        "- If the user clearly refers to an existing widget, return edit_widget.\n" +
+        "- If the user clearly refers to an existing text annotation and wants wording changed, return edit_text.\n" +
+        "- If the user clearly refers to an existing text annotation and wants position or box size changed, return edit_text_layout.\n" +
+        "- If there is ambiguity, weak evidence, or multiple plausible targets, return ask_click.\n" +
+        "- Never invent a targetId. It must match one of the provided element ids exactly.\n\n" +
+        "Current dashboard state:\n" +
+        formatDashboardContextForPrompt(dashboardContext),
+      messages: [
+        {
+          role: "user",
+          content:
+            `User request:\n${prompt}\n\n` +
+            `Selected element hint: ${typeof selectedId === "string" && selectedId.trim() ? selectedId.trim() : "none"}\n\n` +
+            "Available elements as JSON:\n" +
+            JSON.stringify(availableElements, null, 2),
+        },
+      ],
+    });
+
+    const raw = stripCodeFence(extractTextContent(response));
+    let parsed: unknown = null;
+
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      res.status(502).json({ error: "Request resolver returned invalid JSON" });
+      return;
+    }
+
+    res.json(normalizeResponse(parsed, dashboardContext));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "Request resolution failed" });
+  }
+});
+
+export default router;

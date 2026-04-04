@@ -127,7 +127,7 @@ html:has(.canvas) body {
 .w-wrap:active { cursor: grabbing; }
 
 .w-wrap-selected > .w-card {
-  box-shadow: var(--shadow-selected);
+  box-shadow: none;
 }
 .w-wrap-selected > .w-card-text {
   box-shadow: none;
@@ -138,7 +138,6 @@ html:has(.canvas) body {
   cursor: grabbing !important;
 }
 .w-wrap-dragging > .w-card {
-  box-shadow: var(--shadow-card-drag);
   transform: scale(1.008);
 }
 
@@ -177,6 +176,22 @@ html:has(.canvas) body {
   opacity: 1;
 }
 
+.w-wrap:not(.w-wrap-text) .w-resize {
+  right: -8px;
+  bottom: -8px;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(225, 202, 150, .12);
+  border-radius: 999px;
+  background: rgba(22, 28, 22, .74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.w-wrap:not(.w-wrap-text):hover .w-resize,
+.w-wrap:not(.w-wrap-text).w-wrap-selected .w-resize {
+  opacity: 1;
+}
+
 /* ═══════════════════════════════════════
    WIDGET CARD — borderless, shadow-only
    ═══════════════════════════════════════ */
@@ -184,99 +199,128 @@ html:has(.canvas) body {
 .w-card {
   width: 100%;
   height: 100%;
+  position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border: 1px solid rgba(225, 202, 150, .06);
-  border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: var(--shadow-card);
+  background: transparent;
+  border: none;
+  border-radius: 22px;
+  overflow: visible;
   transition:
-    box-shadow .25s var(--ease),
     transform .25s var(--ease),
-    border-color .25s var(--ease);
-}
-.w-card:hover {
-  box-shadow: var(--shadow-card-hover);
-  border-color: rgba(225, 202, 150, .1);
+    opacity .25s var(--ease);
 }
 
-/* Title bar — hidden by default, reveals on hover */
-.w-bar {
+.w-card::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 18px;
+  pointer-events: none;
+  background: transparent;
+  opacity: 0;
+}
+
+.w-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s var(--ease), box-shadow .18s var(--ease), outline-color .18s var(--ease);
+}
+
+.w-wrap-selected .w-card::after {
+  opacity: 1;
+  outline: 1px dashed rgba(225, 202, 150, .28);
+  box-shadow: inset 0 0 0 1px rgba(225, 202, 150, .06);
+}
+
+.w-overlay {
+  position: absolute;
+  top: -18px;
+  left: 14px;
+  right: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 0;
-  padding: 0 10px;
-  background: rgba(225, 202, 150, .03);
-  overflow: hidden;
-  cursor: grab;
-  user-select: none;
-  flex-shrink: 0;
   opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
   transition:
-    height .25s var(--ease),
     opacity .2s var(--ease),
-    padding .25s var(--ease);
+    transform .2s var(--ease);
 }
-.w-card:hover .w-bar,
-.w-wrap-selected .w-bar {
-  height: 30px;
+.w-wrap:hover .w-overlay,
+.w-overlay-visible {
   opacity: 1;
-  padding: 0 10px;
+  transform: translateY(0);
+  pointer-events: auto;
 }
-.w-bar:active { cursor: grabbing; }
 
-.w-bar-left {
-  display: flex;
+.w-chip {
+  max-width: calc(100% - 72px);
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
   min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(250, 244, 232, .08);
+  border-radius: 999px;
+  background: rgba(33, 39, 33, .56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  user-select: none;
+  cursor: grab;
 }
-
-.w-grip {
-  flex-shrink: 0;
-  color: var(--white-muted);
-  opacity: .5;
+.w-chip:active {
+  cursor: grabbing;
 }
 
 .w-title {
   font-size: 11px;
-  font-weight: 500;
-  color: var(--white-dim);
+  font-weight: 550;
+  color: rgba(248, 242, 232, .84);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: -.01em;
+  letter-spacing: .01em;
 }
 
 /* Action buttons */
 .w-actions {
   display: flex;
-  gap: 2px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .w-action {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: 6px;
+  border: 1px solid rgba(250, 244, 232, .08);
+  border-radius: 999px;
   cursor: pointer;
-  background: transparent;
-  color: var(--white-muted);
-  transition: all .12s var(--ease);
+  background: rgba(33, 39, 33, .56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: rgba(248, 242, 232, .72);
+  transition: border-color .15s var(--ease), color .15s var(--ease), background .15s var(--ease), transform .15s var(--ease);
 }
 .w-action:hover {
-  background: rgba(225, 202, 150, .08);
+  border-color: rgba(250, 244, 232, .14);
+  background: rgba(42, 48, 42, .76);
   color: var(--accent);
 }
 .w-action-del:hover {
-  background: rgba(239, 68, 68, .12);
+  border-color: rgba(239, 68, 68, .18);
+  background: rgba(56, 24, 24, .92);
   color: var(--danger);
+}
+.w-action:active {
+  transform: scale(.94);
 }
 
 /* Widget iframe (legacy) */
@@ -284,15 +328,8 @@ html:has(.canvas) body {
   flex: 1;
   width: 100%;
   border: none;
-  background: var(--black);
-  border-radius: 0 0 var(--radius) var(--radius);
-}
-.w-card:hover .w-frame,
-.w-wrap-selected .w-frame {
-  border-radius: 0 0 var(--radius) var(--radius);
-}
-.w-frame {
-  border-radius: var(--radius);
+  background: transparent;
+  border-radius: 22px;
 }
 
 /* ═══════════════════════════════════════
@@ -303,11 +340,10 @@ html:has(.canvas) body {
   flex: 1;
   width: 100%;
   overflow: hidden;
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: var(--black);
-}
-.w-card:not(:hover):not(.w-wrap-selected .w-card) .wr-root {
-  border-radius: var(--radius);
+  border-radius: 22px;
+  background: transparent;
+  position: relative;
+  z-index: 1;
 }
 
 .w-card-text {
@@ -315,6 +351,11 @@ html:has(.canvas) body {
   border: none;
   box-shadow: none;
   overflow: visible;
+}
+
+.w-card-text::before,
+.w-card-text::after {
+  display: none;
 }
 
 .tw-root {
@@ -333,6 +374,7 @@ html:has(.canvas) body {
 }
 .tw-root-selected {
   outline: 1px dashed rgba(225, 202, 150, .34);
+  box-shadow: inset 0 0 0 1px rgba(225, 202, 150, .08);
 }
 
 .tw-controls {

@@ -3,7 +3,9 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
-import { apiPatch, apiPut, apiStream } from "@/lib/api-client";
+import { apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
+import { buildDashboardContext } from "@/lib/dashboard-context";
+import { resolveDashboardRequest, type ResolutionResult } from "@/lib/request-intent";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -17,13 +19,6 @@ function uid() {
 
 function snap(v: number) {
   return Math.round(v / GRID) * GRID;
-}
-
-function ctx(widgets: WidgetData[]) {
-  if (!widgets.length) return "Empty dashboard.";
-  return widgets
-    .map((w, i) => `Widget ${i + 1} [${w.id}]: "${w.title}" — ${w.description} (x=${w.layout.x} y=${w.layout.y} ${w.layout.w}x${w.layout.h})`)
-    .join("\n");
 }
 
 type Guide = { axis: "h" | "v"; pos: number };
@@ -62,7 +57,61 @@ function isEditingTarget(target: HTMLElement) {
   return !!target.closest(".tw-root");
 }
 
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function rectanglesOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+  padding = 40,
+) {
+  return !(
+    a.x + a.w + padding <= b.x ||
+    b.x + b.w + padding <= a.x ||
+    a.y + a.h + padding <= b.y ||
+    b.y + b.h + padding <= a.y
+  );
+}
+
+function findOpenWidgetPlacement(
+  widgets: WidgetData[],
+  preferredCenter: { x: number; y: number },
+  size: { w: number; h: number },
+) {
+  const baseX = snap(preferredCenter.x - size.w / 2);
+  const baseY = snap(preferredCenter.y - size.h / 2);
+  const candidateAt = (x: number, y: number) => ({ x: snap(x), y: snap(y), w: size.w, h: size.h });
+
+  const directions = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+  ] as const;
+
+  for (let ring = 0; ring <= 6; ring += 1) {
+    const distance = ring * 120;
+    for (const [dx, dy] of directions) {
+      const candidate = candidateAt(baseX + dx * distance, baseY + dy * distance);
+      const overlaps = widgets.some((widget) => rectanglesOverlap(candidate, widget.layout));
+      if (!overlaps) return candidate;
+    }
+  }
+
+  return candidateAt(baseX + 140, baseY + 140);
+}
+
 type GenerationMessage = { role: "user" | "assistant"; content: string };
+type AiResolutionResponse =
+  | { action: "create_new" }
+  | { action: "ask_click"; reason: string }
+  | { action: "edit_widget" | "edit_text" | "edit_text_layout"; targetId: string };
 
 function buildUserMessage(
   prompt: string,
@@ -382,6 +431,147 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     setTextFocusId(id);
   }, []);
 
+  const runTextEdit = useCallback(async (targetId: string, prompt: string) => {
+    const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
+    if (!target) {
+      setError("I couldn't find that text annotation anymore.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setHasFailureState(false);
+    setClarification(null);
+    setThinking("Editing text annotation...");
+
+    try {
+      const data = await apiPost<{ text: string }>("/text-edit", {
+        prompt,
+        currentText: target.code,
+        dashboardContext: buildDashboardContext(wRef.current, targetId, prompt),
+      });
+
+      if (!data.text || !data.text.trim()) {
+        throw new Error("Text edit returned empty content");
+      }
+
+      setWidgets((prev) => prev.map((widget) => (
+        widget.id === targetId
+          ? {
+              ...widget,
+              code: data.text,
+              description: data.text.trim() ? data.text.slice(0, 140) : "Empty text box",
+            }
+          : widget
+      )));
+      setSelId(targetId);
+      setTextFocusId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Text edit failed");
+      setHasFailureState(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const runTextLayoutEdit = useCallback((targetId: string, prompt: string) => {
+    const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
+    if (!target) {
+      setError("I couldn't find that text annotation anymore.");
+      return;
+    }
+
+    const widgets = wRef.current;
+    const xs = widgets.map((widget) => widget.layout.x);
+    const ys = widgets.map((widget) => widget.layout.y);
+    const rightEdges = widgets.map((widget) => widget.layout.x + widget.layout.w);
+    const bottomEdges = widgets.map((widget) => widget.layout.y + widget.layout.h);
+    const bounds = {
+      minX: Math.min(...xs),
+      maxX: Math.max(...rightEdges),
+      minY: Math.min(...ys),
+      maxY: Math.max(...bottomEdges),
+    };
+
+    const nextLayout = { ...target.layout };
+    const lower = prompt.toLowerCase();
+    let changed = false;
+
+    if (/\b(bigger|larger)\b/.test(lower)) {
+      nextLayout.w = snap(Math.max(180, nextLayout.w * 1.2));
+      nextLayout.h = snap(Math.max(120, nextLayout.h * 1.2));
+      changed = true;
+    }
+    if (/\b(smaller)\b/.test(lower)) {
+      nextLayout.w = snap(Math.max(180, nextLayout.w * 0.85));
+      nextLayout.h = snap(Math.max(120, nextLayout.h * 0.85));
+      changed = true;
+    }
+    if (/\b(wider)\b/.test(lower)) {
+      nextLayout.w = snap(Math.max(180, nextLayout.w * 1.2));
+      changed = true;
+    }
+    if (/\b(narrower)\b/.test(lower)) {
+      nextLayout.w = snap(Math.max(180, nextLayout.w * 0.85));
+      changed = true;
+    }
+    if (/\b(taller)\b/.test(lower)) {
+      nextLayout.h = snap(Math.max(120, nextLayout.h * 1.2));
+      changed = true;
+    }
+    if (/\b(shorter)\b/.test(lower)) {
+      nextLayout.h = snap(Math.max(120, nextLayout.h * 0.85));
+      changed = true;
+    }
+
+    const hasMoveIntent = /\b(move|reposition|shift)\b/.test(lower);
+    const width = Math.max(bounds.maxX - bounds.minX, nextLayout.w);
+    const height = Math.max(bounds.maxY - bounds.minY, nextLayout.h);
+    const horizontalTarget =
+      /\bleft\b/.test(lower) ? "left" :
+      /\bright\b/.test(lower) ? "right" :
+      /\b(center|middle)\b/.test(lower) ? "center" :
+      null;
+    const verticalTarget =
+      /\btop\b/.test(lower) ? "top" :
+      /\bbottom\b/.test(lower) ? "bottom" :
+      /\b(center|middle)\b/.test(lower) ? "center" :
+      null;
+
+    if (hasMoveIntent || horizontalTarget || verticalTarget) {
+      let cx = nextLayout.x + nextLayout.w / 2;
+      let cy = nextLayout.y + nextLayout.h / 2;
+
+      if (horizontalTarget === "left") cx = bounds.minX + width * 0.16;
+      if (horizontalTarget === "center") cx = bounds.minX + width * 0.5;
+      if (horizontalTarget === "right") cx = bounds.minX + width * 0.84;
+
+      if (verticalTarget === "top") cy = bounds.minY + height * 0.16;
+      if (verticalTarget === "center") cy = bounds.minY + height * 0.5;
+      if (verticalTarget === "bottom") cy = bounds.minY + height * 0.84;
+
+      nextLayout.x = snap(clamp(cx - nextLayout.w / 2, bounds.minX - 200, bounds.maxX + 200));
+      nextLayout.y = snap(clamp(cy - nextLayout.h / 2, bounds.minY - 200, bounds.maxY + 200));
+      changed = true;
+    }
+
+    if (!changed) {
+      setError("I understood that as a layout change, but I need something like left, right, top, bottom, bigger, smaller, wider, or taller.");
+      setHasFailureState(true);
+      return;
+    }
+
+    setWidgets((prev) => prev.map((widget) => (
+      widget.id === targetId
+        ? { ...widget, layout: nextLayout }
+        : widget
+    )));
+    setSelId(targetId);
+    setTextFocusId(null);
+    setError(null);
+    setHasFailureState(false);
+  }, []);
+
   // Auto-fix: send the error + broken code to AI, get a fixed version
   const autoFix = useCallback(async (widgetId: string, errorMsg: string, brokenCode: string) => {
     // Prevent multiple fix attempts for the same widget
@@ -399,7 +589,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
 
       const res = await apiStream("/generate", {
         prompt: fixPrompt,
-        dashboardContext: ctx(wRef.current),
+        dashboardContext: buildDashboardContext(wRef.current, widgetId, fixPrompt),
         widgetId,
       });
 
@@ -444,6 +634,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   const runGeneration = useCallback(async (
     prompt: string,
     messages?: GenerationMessage[],
+    targetWidgetId: string | null = editId,
   ) => {
     setLoading(true);
     setError(null);
@@ -454,8 +645,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       const res = await apiStream("/generate", {
         prompt,
         messages,
-        dashboardContext: ctx(wRef.current),
-        widgetId: editId,
+        dashboardContext: buildDashboardContext(wRef.current, targetWidgetId, prompt),
+        widgetId: targetWidgetId,
       });
 
       if (!res.body) {
@@ -500,7 +691,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
                 ...(messages ?? [{ role: "user" as const, content: prompt }]),
                 { role: "assistant", content: contextText ? `${question}\n\n${contextText}` : question },
               ],
-              widgetId: editId,
+              widgetId: targetWidgetId,
             });
             setThinking((prev) => {
               let next = appendThinkingLine(prev, `Clarification needed: ${question}`);
@@ -513,8 +704,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
             const data = evt;
             const wType = data.widgetType || data.type_ || "html";
 
-            if (editId) {
-              setWidgets(p => p.map(w => w.id === editId ? {
+            if (targetWidgetId) {
+              setWidgets(p => p.map(w => w.id === targetWidgetId ? {
                 ...w,
                 title: data.title || w.title,
                 description: data.description || w.description,
@@ -530,13 +721,18 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
               const pw = Math.min(Math.max(data.width || 4, 2), 5) * 100;
               const ph = Math.min(Math.max(data.height || 4, 2), 5) * 80;
               setWidgets(p => {
+                const layout = findOpenWidgetPlacement(
+                  p,
+                  { x: cx, y: cy },
+                  { w: pw, h: ph },
+                );
                 const next = [...p, {
                   id: uid(),
                   title: data.title || "Widget",
                   description: data.description || prompt,
                   code: data.code || "",
                   type: wType,
-                  layout: { x: snap(cx - pw / 2), y: snap(cy - ph / 2), w: pw, h: ph },
+                  layout,
                 }];
                 // Auto-name dashboard based on first widget
                 if (p.length === 0 && data.title && dashboardId) {
@@ -560,13 +756,82 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     if (attachments.length > 0) {
       setThinking(`Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"}.\n`);
     }
+    const dashboardContext = buildDashboardContext(wRef.current, null, prompt);
+    let resolution: ResolutionResult;
+
+    try {
+      const aiResolution = await apiPost<AiResolutionResponse>("/resolve-request", {
+        prompt,
+        dashboardContext,
+        selectedId: selId,
+      });
+
+      if (aiResolution.action === "create_new") {
+        resolution = { action: "create_new" };
+      } else if (aiResolution.action === "ask_click") {
+        resolution = { action: "ask_click", reason: aiResolution.reason };
+      } else {
+        const target = wRef.current.find((widget) => widget.id === aiResolution.targetId);
+        if (!target) {
+          resolution = resolveDashboardRequest(wRef.current, prompt, selId);
+        } else if (aiResolution.action === "edit_widget") {
+          resolution = {
+            action: "edit_widget",
+            target: { id: target.id, kind: target.type === "text" ? "text_annotation" : "widget", confidence: 100 },
+          };
+        } else if (aiResolution.action === "edit_text") {
+          resolution = {
+            action: "edit_text",
+            target: { id: target.id, kind: "text_annotation", confidence: 100 },
+          };
+        } else {
+          resolution = {
+            action: "edit_text_layout",
+            target: { id: target.id, kind: "text_annotation", confidence: 100 },
+          };
+        }
+      }
+    } catch {
+      resolution = resolveDashboardRequest(wRef.current, prompt, selId);
+    }
+
+    if (resolution.action === "ask_click") {
+      setError(resolution.reason);
+      setHasFailureState(true);
+      return;
+    }
+
+    if (resolution.action === "edit_text") {
+      await runTextEdit(resolution.target.id, prompt);
+      return;
+    }
+
+    if (resolution.action === "edit_text_layout") {
+      runTextLayoutEdit(resolution.target.id, prompt);
+      return;
+    }
+
+    if (resolution.action === "edit_widget") {
+      setEditId(resolution.target.id);
+      setSelId(resolution.target.id);
+      await runGeneration(
+        prompt,
+        attachments.length > 0
+          ? [{ role: "user", content: buildUserMessage(prompt, attachments) }]
+          : undefined,
+        resolution.target.id,
+      );
+      return;
+    }
+
     await runGeneration(
       prompt,
       attachments.length > 0
         ? [{ role: "user", content: buildUserMessage(prompt, attachments) }]
         : undefined,
+      null,
     );
-  }, [runGeneration]);
+  }, [runGeneration, runTextEdit, runTextLayoutEdit, selId]);
 
   const submitClarification = useCallback((answer: string, attachments: PromptAttachment[]) => {
     if (!clarification) return;
@@ -586,7 +851,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       { role: "user" as const, content: buildUserMessage(answer, attachments) },
     ];
     setClarification(null);
-    void runGeneration(answer, resumedMessages);
+    void runGeneration(answer, resumedMessages, clarification.widgetId);
   }, [clarification, runGeneration]);
 
   // Don't render until client-side hydration is complete
@@ -598,7 +863,12 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     : ix.current.t === "resize" ? "se-resize"
     : "default";
 
-  const editWidget = widgets.find(w => w.id === editId);
+  const selectedElement = widgets.find((widget) => widget.id === selId) || null;
+  const selectedElementLabel = selectedElement
+    ? selectedElement.type === "text"
+      ? "Selected text annotation"
+      : `Selected ${selectedElement.title}`
+    : null;
 
   return (
     <div
@@ -752,8 +1022,10 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         hasFailureState={hasFailureState}
         thinking={thinking}
         editingWidgetId={editId}
-        editingWidgetTitle={editWidget?.title || null}
+        editingWidgetTitle={editId ? `Editing ${widgets.find((widget) => widget.id === editId)?.title || "widget"}` : null}
         onCancelEdit={() => setEditId(null)}
+        selectedElementLabel={selectedElementLabel}
+        onClearSelection={() => { setEditId(null); setSelId(null); }}
         clarificationQuestion={clarification?.question ?? null}
       />
     </div>

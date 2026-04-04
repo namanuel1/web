@@ -36,7 +36,7 @@ router.post("/", async (req, res) => {
     return;
   }
 
-  const systemPrompt = buildSystemPrompt(dashboardContext || "", widgetId || null);
+  const systemPrompt = buildSystemPrompt(dashboardContext, widgetId || null);
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");

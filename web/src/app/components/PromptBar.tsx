@@ -220,6 +220,8 @@ interface PromptBarProps {
   editingWidgetId: string | null;
   editingWidgetTitle: string | null;
   onCancelEdit: () => void;
+  selectedElementLabel?: string | null;
+  onClearSelection?: () => void;
   clarificationQuestion: string | null;
 }
 
@@ -233,6 +235,8 @@ export default function PromptBar({
   editingWidgetId,
   editingWidgetTitle,
   onCancelEdit,
+  selectedElementLabel,
+  onClearSelection,
   clarificationQuestion,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
@@ -439,10 +443,10 @@ export default function PromptBar({
           void addFiles(event.dataTransfer.files);
         }}
       >
-        {editingWidgetId && (
+        {(editingWidgetId || selectedElementLabel) && (
           <div className="cmd-edit-badge">
-            Editing {editingWidgetTitle}
-            <button onClick={onCancelEdit}>&times;</button>
+            {editingWidgetId ? editingWidgetTitle : selectedElementLabel}
+            <button onClick={editingWidgetId ? onCancelEdit : onClearSelection}>&times;</button>
           </div>
         )}
         <input
@@ -499,7 +503,9 @@ export default function PromptBar({
             clarificationQuestion
               ? "Answer the clarification question..."
               : editingWidgetId
-              ? `Describe changes to "${editingWidgetTitle}"...`
+              ? "Describe changes..."
+              : selectedElementLabel
+              ? "Describe a new widget, or refer to the selected element..."
               : "Describe a widget... e.g. stock chart, news feed, weather"
           }
           className="cmd-input"

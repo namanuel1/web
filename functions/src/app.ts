@@ -4,6 +4,8 @@ import rateLimit from "express-rate-limit";
 import { requireAuth } from "./middleware/auth.js";
 import dashboardRoutes from "./routes/dashboards.js";
 import generateRoutes from "./routes/generate.js";
+import resolveRequestRoutes from "./routes/resolveRequest.js";
+import textEditRoutes from "./routes/textEdit.js";
 import checkoutRoutes from "./routes/checkout.js";
 import webhookRoutes from "./routes/webhooks.js";
 import subscriptionRoutes from "./routes/subscription.js";
@@ -68,5 +70,7 @@ app.use("/dashboards", dashboardRoutes);
 
 // Widget generation (SSE streaming)
 app.use("/generate", writeLimiter, generateRoutes);
+app.use("/resolve-request", writeLimiter, resolveRequestRoutes);
+app.use("/text-edit", writeLimiter, textEditRoutes);
 
 export { app };

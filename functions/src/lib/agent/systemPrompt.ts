@@ -1,7 +1,10 @@
+import { formatDashboardContextForPrompt } from "./dashboardContext.js";
+
 export function buildSystemPrompt(
-  dashboardContext: string,
+  dashboardContext: unknown,
   widgetId: string | null,
 ): string {
+  const formattedContext = formatDashboardContextForPrompt(dashboardContext);
   return `You are a widget generator for a SaaS dashboard builder with access to research tools.
 
 WORKFLOW:
@@ -33,7 +36,13 @@ RESEARCH TOOL STRATEGY:
 - Use ask_user only when you are blocked on a real ambiguity. Ask one concrete question and wait for the answer instead of piling on multiple questions.
 
 CURRENT DASHBOARD STATE:
-${dashboardContext || "Empty dashboard - no widgets yet."}
+${formattedContext}
+
+HOW TO USE DASHBOARD CONTEXT:
+- Treat text annotations on the canvas as user intent, instructions, section labels, or thesis notes.
+- Use existing widgets to infer the dashboard's purpose and avoid rebuilding something that already exists.
+- When adding a new widget, prefer complementing the current layout and filling gaps rather than duplicating nearby widgets.
+- When modifying a widget, preserve its job in the dashboard and keep it aligned with surrounding context.
 
 RULES FOR THE JSX CODE:
 1. Write a standard React function component called Widget using JSX syntax.
@@ -49,8 +58,15 @@ STYLING:
 - Text: #ffffff / #ACA885 / #918B76, muted: #626C66
 - Accent: #E1CA96 (gold), secondary: #c9b482
 - Green for positive: #4ade80, red for negative: #f87171
-- Root div: width:'100%', height:'100%', overflow:'hidden', boxSizing:'border-box'
+- Root div: width:'100%', height:'100%', overflow:'hidden', boxSizing:'border-box', background:'transparent'
 - fontFamily: 'system-ui, -apple-system, sans-serif'
+- The canvas shell already provides selection and controls. Do NOT build a separate outer card or panel chrome around the whole widget.
+- Avoid full-surface backgrounds, glossy panels, heavy shadows, thick borders, or decorative framing around the widget root.
+- Prefer transparent roots and lightweight internal composition: typography, spacing, subtle dividers, small chips, quiet tint blocks, and restrained highlights.
+- If a background is necessary for readability, keep it partial and local to a subsection, with very low contrast and soft edges.
+- Avoid making the widget look like a standalone app window. It should feel embedded directly on the canvas, closer to an annotation or composition than a dashboard card.
+- Use minimal visual hierarchy: crisp titles, compact labels, simple charts, thin rules, and sparse accents.
+- Favor editorial/minimal layouts over boxed KPI cards unless the request explicitly needs dense tabular structure.
 
 DATA FETCHING:
 - For CORS-safe APIs, fetch directly
