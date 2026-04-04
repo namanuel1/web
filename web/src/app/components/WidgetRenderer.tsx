@@ -10,6 +10,7 @@ import React, {
   useReducer,
   type ReactNode,
 } from "react";
+import Chart from "./Chart";
 
 /* ── Error Boundary ─────────────────────────────────────────── */
 
@@ -143,6 +144,7 @@ const BASE_SCOPE: Record<string, unknown> = {
   useCallback,
   useRef,
   useReducer,
+  Chart,
 };
 
 /* ── Compile widget code string → React component ───────────── */

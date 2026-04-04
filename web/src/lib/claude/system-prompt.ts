@@ -50,7 +50,35 @@ RULES FOR THE JSX CODE:
    - React, useState, useEffect, useMemo, useCallback, useRef, useReducer
    - Fragment (React.Fragment)
    - useWidgetState(key, defaultValue) — like useState but persists across reloads.
+   - Chart — a built-in SVG charting component (see CHART API below).
 3. The code must end with: export default Widget;
+
+CHART API (ECharts-inspired, built-in — do NOT import):
+Use <Chart option={...} style={{width:'100%',height:'100%'}} /> for any data visualization.
+The option object follows this schema:
+{
+  xAxis: { type: 'category'|'value', data: [...], name: 'Label', axisLabel: { rotate: 0, formatter: v => v, color: '#626C66' }, splitLine: { show: true, lineStyle: { color, type: 'dashed' } } },
+  yAxis: { type: 'value', name: 'Label', min: 'auto', max: 'auto', splitNumber: 5, axisLabel: { formatter: v => '$'+v } },
+  series: [
+    { type: 'line', name: 'Revenue', data: [120,200,150], smooth: true, lineStyle: { width: 2, type: 'dashed' }, symbol: 'circle', symbolSize: 4 },
+    { type: 'area', name: 'Profit', data: [80,120,90], smooth: true, areaStyle: { opacity: 0.2 } },
+    { type: 'bar', name: 'Volume', data: [300,400,350], barWidth: 20, itemStyle: { borderRadius: 4 }, stack: 'total', label: { show: true } },
+    { type: 'scatter', data: [[1,2],[3,4]], symbolSize: 8 },
+    { type: 'pie', data: [{value:40,name:'A'},{value:30,name:'B'}], radius: ['40%','70%'], center: ['50%','50%'], roseType: false, label: { show: true } },
+    { type: 'candlestick', data: [[open,close,low,high], ...] },
+  ],
+  legend: { show: true, textStyle: { color: '#ACA885' } },
+  tooltip: { show: true, trigger: 'item'|'axis' },
+  grid: { top: 40, right: 20, bottom: 40, left: 50 },
+  color: ['#E1CA96','#4ade80','#60a5fa','#f87171','#c084fc'],
+}
+Supported series types: line, area, bar, scatter, pie, candlestick.
+Features: auto-scaling axes, nice tick computation, smooth curves, stacking, tooltips on hover, legends, donut/rose pie variants.
+- For pie/donut charts: use radius: [innerPct, outerPct] — e.g. ['40%','70%'] for donut, [0,'70%'] for full pie.
+- For stacked charts: set stack: 'sameName' on series that should stack.
+- Individual data items can override color: { value: 10, name: 'Label', itemStyle: { color: '#ff0' } }.
+- Candlestick data format: [open, close, low, high] per item.
+PREFER using <Chart> for any visualization over building raw SVG/Canvas manually.
 
 STYLING:
 - Use inline styles (JS objects)
