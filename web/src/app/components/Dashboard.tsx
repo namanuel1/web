@@ -6,7 +6,6 @@ import PromptBar, { type PromptAttachment } from "./PromptBar";
 import { apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
 import { buildDashboardContext } from "@/lib/dashboard-context";
 import { resolveDashboardRequest, type ResolutionResult } from "@/lib/request-intent";
-import { extractTextAnnotationPlainText, normalizeTextAnnotationHtml } from "@/lib/text-annotation";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -49,11 +48,7 @@ function appendThinkingLine(previous: string, nextLine: string): string {
 
 function blurActiveEditor() {
   const active = document.activeElement;
-  if (
-    active instanceof HTMLTextAreaElement ||
-    active instanceof HTMLInputElement ||
-    (active instanceof HTMLElement && active.isContentEditable)
-  ) {
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     active.blur();
   }
 }
@@ -399,14 +394,12 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   }, []);
 
   const updateTextWidget = useCallback((id: string, text: string) => {
-    const html = normalizeTextAnnotationHtml(text);
-    const plainText = extractTextAnnotationPlainText(html);
     setWidgets((prev) => prev.map((widget) => (
       widget.id === id
         ? {
             ...widget,
-            code: html,
-            description: plainText ? plainText.slice(0, 140) : "Empty text box",
+            code: text,
+            description: text.trim() ? text.slice(0, 140) : "Empty text box",
           }
         : widget
     )));
@@ -454,7 +447,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     try {
       const data = await apiPost<{ text: string }>("/text-edit", {
         prompt,
-        currentText: extractTextAnnotationPlainText(target.code),
+        currentText: target.code,
         dashboardContext: buildDashboardContext(wRef.current, targetId, prompt),
       });
 
@@ -466,10 +459,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         widget.id === targetId
           ? {
               ...widget,
-              code: normalizeTextAnnotationHtml(data.text),
-              description: extractTextAnnotationPlainText(data.text).trim()
-                ? extractTextAnnotationPlainText(data.text).slice(0, 140)
-                : "Empty text box",
+              code: data.text,
+              description: data.text.trim() ? data.text.slice(0, 140) : "Empty text box",
             }
           : widget
       )));
@@ -926,7 +917,6 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
               serverWidgetState={initialWidgetState}
               shouldAutoFocusText={textFocusId === w.id}
               onTextAutoFocusDone={(id) => setTextFocusId((current) => current === id ? null : current)}
-              canvasZoom={zoom}
             />
             <div className="w-resize" data-resize={w.id}>
               <svg width="8" height="8" viewBox="0 0 8 8">
