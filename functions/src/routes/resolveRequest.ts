@@ -5,7 +5,7 @@ import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.j
 
 const router = Router();
 const client = new Anthropic();
-const MODEL = process.env.INTENT_RESOLVER_MODEL || "claude-3-5-haiku-latest";
+const MODEL = process.env.INTENT_RESOLVER_MODEL || "claude-4-5-haiku-latest";
 
 type ResolveAction =
   | "create_new"

@@ -12,6 +12,10 @@ import subscriptionRoutes from "./routes/subscription.js";
 
 const app = express();
 
+// Firebase Functions v2 runs on Cloud Run behind Google's proxy/load balancer.
+// Trust the first proxy hop so req.ip and rate limiting work correctly.
+app.set("trust proxy", 1);
+
 // CORS — explicit origin whitelist
 app.use(
   cors({

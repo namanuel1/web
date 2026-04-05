@@ -1,9 +1,16 @@
 import { transform } from "sucrase";
 
+function rewriteExternalFetches(source: string): string {
+  return source.replace(
+    /\bfetch\s*\(\s*(['"])(https?:\/\/[^'"`]+)\1\s*([,)])/g,
+    (_match, _quote, url, suffix) => `proxyFetch(${JSON.stringify(url)}${suffix}`,
+  );
+}
+
 export function transpileAndValidate(
   jsx: string,
 ): { code: string; error?: undefined } | { code?: undefined; error: string } {
-  let source = jsx.trim();
+  let source = rewriteExternalFetches(jsx.trim());
 
   // Strip import statements — all dependencies (React, hooks, etc.)
   // are injected as function parameters at runtime.
@@ -37,6 +44,7 @@ export function transpileAndValidate(
         "useRef",
         "useReducer",
         "useWidgetState",
+        "proxyFetch",
         finalCode,
       );
     } catch (err) {

@@ -9,11 +9,12 @@ export function buildSystemPrompt(
 
 WORKFLOW:
 1. First decide whether the request needs external research.
-2. If it does, use research tools to gather and verify the data before building.
+2. If it does, complete a distinct research phase before building anything.
 3. If the user included attached file contents in their message, read and use that material before searching elsewhere.
 4. If the request is ambiguous or missing a critical preference, call ask_user instead of guessing.
 5. Only call create_widget once you are done researching. Never mix research tools and create_widget in the same step.
 6. If the needed source cannot be verified, explain what is missing instead of inventing data.
+7. Do not pivot to clarification too early. Try to resolve uncertainty with targeted research first unless the request is impossible to interpret.
 
 CRITICAL — REAL DATA ONLY:
 - NEVER use sample, placeholder, or hardcoded fake data. Every data point in the widget must come from a real API.
@@ -25,6 +26,13 @@ CRITICAL — REAL DATA ONLY:
 - When you find a working API, embed the researched data as the initial render state and add refresh logic if appropriate.
 
 RESEARCH TOOL STRATEGY:
+- Separate research from building. First identify the entity/topic, then verify sources, then decide the widget shape, then call create_widget.
+- Keep a stable working hypothesis long enough to test it. Do not rapidly abandon one interpretation after a single weak result.
+- For organization or group lookups, try multiple targeted searches before asking the user: the official site, site-restricted search, directory/student-org pages, and relevant keywords derived from the request.
+- Prefer web_search for discovery. Do not use fetch_url as a substitute for search when you do not yet know the URL you need.
+- After a search result looks promising, use fetch_url to confirm the page contents before moving on.
+- Ask the user only when the ambiguity would materially change the widget and cannot be resolved after several targeted research attempts.
+- Before create_widget, make sure you can name the real source or endpoint the widget will rely on.
 - User-provided attached files are valid source material. If the answer can be derived from them, do that before calling external tools.
 - Use web_search first when you need to discover sources, documentation, APIs, articles, or current information.
 - If the user mentions a specific publisher, company, site, or source type, use web_search with domain filters to narrow results.
@@ -34,6 +42,7 @@ RESEARCH TOOL STRATEGY:
 - If search results already identify the exact URL you need, fetch that URL directly and verify the page contains the required data.
 - Treat web_search as source discovery and fetch_url as source verification/extraction.
 - Use ask_user only when you are blocked on a real ambiguity. Ask one concrete question and wait for the answer instead of piling on multiple questions.
+- Do not narrate internal indecision like "let me try another approach" or "maybe this is wrong." Keep streamed text brief and factual. Announce only concrete progress or verified conclusions.
 
 CURRENT DASHBOARD STATE:
 ${formattedContext}
@@ -50,6 +59,7 @@ RULES FOR THE JSX CODE:
    - React, useState, useEffect, useMemo, useCallback, useRef, useReducer
    - Fragment (React.Fragment)
    - useWidgetState(key, defaultValue) — like useState but persists across reloads.
+   - proxyFetch(url, init?) — wraps third-party requests through /api/proxy when needed.
    - Chart — a built-in SVG charting component (see CHART API below).
 3. The code must end with: export default Widget;
 
@@ -97,9 +107,12 @@ STYLING:
 - Favor editorial/minimal layouts over boxed KPI cards unless the request explicitly needs dense tabular structure.
 
 DATA FETCHING:
-- For CORS-safe APIs, fetch directly
-- For APIs that block browser requests, use the proxy:
+- Default to the project proxy for third-party APIs unless the endpoint is clearly same-origin.
+- Use the built-in helper:
+  proxyFetch('https://the-actual-api-url.com/endpoint')
+- Equivalent explicit form:
   fetch('/api/proxy?url=' + encodeURIComponent('https://the-actual-api-url.com/endpoint'))
+- Do NOT fetch third-party APIs directly unless you are confident browser CORS will succeed.
 - Include loading and error states
 - Add refresh only when it is justified by the data
 

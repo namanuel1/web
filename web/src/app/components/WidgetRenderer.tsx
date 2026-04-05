@@ -147,12 +147,28 @@ const BASE_SCOPE: Record<string, unknown> = {
   Chart,
 };
 
+async function proxyFetch(input: string, init?: RequestInit): Promise<Response> {
+  let target = input;
+  try {
+    const parsed = new URL(input, window.location.origin);
+    if (parsed.origin === window.location.origin) {
+      return fetch(parsed.toString(), init);
+    }
+    target = parsed.toString();
+  } catch {
+    return fetch(input, init);
+  }
+
+  const proxyUrl = `/api/proxy?url=${encodeURIComponent(target)}`;
+  return fetch(proxyUrl, init);
+}
+
 /* ── Compile widget code string → React component ───────────── */
 
 function compileWidget(code: string, widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>): React.ComponentType | null {
   try {
     const useWidgetState = createUseWidgetState(widgetId, dashboardId, serverState);
-    const scope = { ...BASE_SCOPE, useWidgetState };
+    const scope = { ...BASE_SCOPE, useWidgetState, proxyFetch };
     const scopeKeys = Object.keys(scope);
     const scopeValues = Object.values(scope);
 

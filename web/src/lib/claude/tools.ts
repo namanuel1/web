@@ -284,9 +284,9 @@ async function executeSearch(
   context: ToolExecutionContext,
   maxResultChars: number,
 ): Promise<string> {
-  const apiKey = process.env.BRAVE_SEARCH_API_KEY;
+  const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) {
-    return JSON.stringify({ error: "BRAVE_SEARCH_API_KEY not configured." });
+    return JSON.stringify({ error: "TAVILY_API_KEY not configured." });
   }
 
   const cacheKey = buildSearchCacheKey(input);
@@ -297,17 +297,27 @@ async function executeSearch(
   }
 
   const executedQuery = buildSearchQuery(input);
-  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(executedQuery)}&count=${clampCount(input.count, 5)}&text_decorations=false&result_filter=web`;
   const res = await withRetry(
     () =>
       fetchWithTimeout(
-        url,
+        "https://api.tavily.com/search",
         {
+          method: "POST",
           headers: {
+            "Content-Type": "application/json",
             Accept: "application/json",
-            "Accept-Encoding": "gzip",
-            "X-Subscription-Token": apiKey,
+            Authorization: `Bearer ${apiKey}`,
           },
+          body: JSON.stringify({
+            query: executedQuery,
+            topic: "general",
+            search_depth: "basic",
+            max_results: clampCount(input.count, 5),
+            include_answer: false,
+            include_raw_content: false,
+            include_domains: input.allowed_domains,
+            exclude_domains: input.blocked_domains,
+          }),
         },
         12_000,
         context.signal,
@@ -334,7 +344,7 @@ async function executeSearch(
 
   const data = await res.json();
   const seen = new Set<string>();
-  const results = ((data.web?.results || []) as Record<string, unknown>[])
+  const results = ((data.results || []) as Record<string, unknown>[])
     .map((r: Record<string, unknown>) => {
       const url = typeof r.url === "string" ? r.url : "";
       if (!url || seen.has(url)) return null;
@@ -349,9 +359,9 @@ async function executeSearch(
         title: typeof r.title === "string" ? r.title : "",
         url,
         domain: hostname,
-        snippet: typeof r.description === "string" ? r.description : "",
-        age: typeof r.age === "string" ? r.age : null,
-      };
+        snippet: typeof r.content === "string" ? r.content : "",
+        age: null as string | null,
+      } satisfies SearchResultItem;
     })
     .filter((result): result is SearchResultItem => Boolean(result))
     .sort((a: SearchResultItem, b: SearchResultItem) => scoreSearchResult(b, input) - scoreSearchResult(a, input))
