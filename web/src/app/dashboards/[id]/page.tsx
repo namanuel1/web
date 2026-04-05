@@ -6,12 +6,14 @@ import { useAuthStore } from "@/store/auth-store";
 import { apiGet } from "@/lib/api-client";
 import Dashboard from "@/app/components/Dashboard";
 import type { WidgetData } from "@/app/components/Widget";
+import type { DashboardMemory } from "@/lib/dashboard-memory";
 
 interface DashboardResponse {
   id: string;
   name: string;
   widgets: WidgetData[];
   widgetState: Record<string, Record<string, unknown>>;
+  memory: DashboardMemory;
 }
 
 export default function DashboardPage({ params }: { params: Promise<{ id: string }> }) {
@@ -66,6 +68,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         dashboardId={id}
         initialWidgets={data!.widgets}
         initialWidgetState={data!.widgetState}
+        initialMemory={data!.memory}
       />
     </>
   );

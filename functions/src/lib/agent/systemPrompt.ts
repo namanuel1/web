@@ -1,10 +1,14 @@
 import { formatDashboardContextForPrompt } from "./dashboardContext.js";
+import { formatDashboardMemoryForPrompt } from "./dashboardMemory.js";
 
 export function buildSystemPrompt(
   dashboardContext: unknown,
+  dashboardMemory: unknown,
+  requestPrompt: string,
   widgetId: string | null,
 ): string {
   const formattedContext = formatDashboardContextForPrompt(dashboardContext);
+  const formattedMemory = formatDashboardMemoryForPrompt(dashboardMemory, requestPrompt, widgetId);
   return `You are a widget generator for a SaaS dashboard builder with access to research tools.
 
 WORKFLOW:
@@ -47,11 +51,21 @@ RESEARCH TOOL STRATEGY:
 CURRENT DASHBOARD STATE:
 ${formattedContext}
 
+CURRENT WORKSPACE MEMORY:
+${formattedMemory}
+
 HOW TO USE DASHBOARD CONTEXT:
 - Treat text annotations on the canvas as user intent, instructions, section labels, or thesis notes.
 - Use existing widgets to infer the dashboard's purpose and avoid rebuilding something that already exists.
 - When adding a new widget, prefer complementing the current layout and filling gaps rather than duplicating nearby widgets.
 - When modifying a widget, preserve its job in the dashboard and keep it aligned with surrounding context.
+
+HOW TO USE WORKSPACE MEMORY:
+- Treat remembered sources, configs, and recent successful work as the default implementation path for similar requests.
+- If an existing source or config can satisfy the request with parameter or presentation changes, reuse it instead of searching again.
+- Prefer extending a known source/config family over discovering a new one unless the user asks to change direction.
+- Search externally only when the request needs genuinely new information, current facts, or capabilities not covered by workspace memory.
+- When memory and live canvas context both apply, use memory to choose the implementation and canvas context to place and shape the result.
 
 RULES FOR THE JSX CODE:
 1. Write a standard React function component called Widget using JSX syntax.

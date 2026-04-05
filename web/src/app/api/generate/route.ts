@@ -33,10 +33,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Rate limit exceeded. Please wait before generating more widgets." }, { status: 429 });
   }
 
-  const { prompt, messages, dashboardContext, widgetId } = await request.json();
+  const { prompt, messages, dashboardContext, dashboardMemory, widgetId } = await request.json();
   const initialMessages = normalizeMessages(messages);
 
-  const systemPrompt = buildSystemPrompt(dashboardContext, widgetId);
+  const systemPrompt = buildSystemPrompt(dashboardContext, dashboardMemory, prompt, widgetId);
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({

@@ -8,6 +8,41 @@ const db = () => getFirestore();
 
 const dashboards = () => db().collection("dashboards");
 
+const EMPTY_DASHBOARD_MEMORY = {
+  version: 1,
+  goal: null,
+  entities: [],
+  sources: [],
+  reusableConfigs: [],
+  preferences: [],
+  constraints: [],
+  decisions: [],
+  glossary: [],
+  openQuestions: [],
+  recentActivity: [],
+};
+
+function normalizeDashboardMemory(input: unknown) {
+  if (!input || typeof input !== "object") {
+    return { ...EMPTY_DASHBOARD_MEMORY };
+  }
+
+  const candidate = input as Record<string, unknown>;
+  return {
+    version: 1,
+    goal: typeof candidate.goal === "string" ? candidate.goal : null,
+    entities: Array.isArray(candidate.entities) ? candidate.entities.filter((item): item is string => typeof item === "string") : [],
+    sources: Array.isArray(candidate.sources) ? candidate.sources.filter((item) => !!item && typeof item === "object") : [],
+    reusableConfigs: Array.isArray(candidate.reusableConfigs) ? candidate.reusableConfigs.filter((item) => !!item && typeof item === "object") : [],
+    preferences: Array.isArray(candidate.preferences) ? candidate.preferences.filter((item): item is string => typeof item === "string") : [],
+    constraints: Array.isArray(candidate.constraints) ? candidate.constraints.filter((item): item is string => typeof item === "string") : [],
+    decisions: Array.isArray(candidate.decisions) ? candidate.decisions.filter((item): item is string => typeof item === "string") : [],
+    glossary: Array.isArray(candidate.glossary) ? candidate.glossary.filter((item) => !!item && typeof item === "object") : [],
+    openQuestions: Array.isArray(candidate.openQuestions) ? candidate.openQuestions.filter((item): item is string => typeof item === "string") : [],
+    recentActivity: Array.isArray(candidate.recentActivity) ? candidate.recentActivity.filter((item) => !!item && typeof item === "object").slice(0, 12) : [],
+  };
+}
+
 /** Fetch a dashboard and verify the caller owns it. */
 async function getOwnedDashboard(uid: string, id: string) {
   const ref = dashboards().doc(id);
@@ -55,6 +90,7 @@ router.post("/", async (req, res) => {
     name,
     widgets: [],
     widgetState: {},
+    memory: EMPTY_DASHBOARD_MEMORY,
     createdAt: now,
     updatedAt: now,
   });
@@ -79,6 +115,7 @@ router.get("/:id", async (req, res) => {
     name: data.name,
     widgets: data.widgets || [],
     widgetState: data.widgetState || {},
+    memory: normalizeDashboardMemory(data.memory),
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   });
@@ -134,6 +171,66 @@ router.put("/:id/widget-state/:widgetId", async (req, res) => {
   });
 
   res.json({ ok: true });
+});
+
+// Partial dashboard memory update
+router.patch("/:id/memory", async (req, res) => {
+  const { uid } = req.user!;
+  const { id } = req.params;
+  const { memoryPatch } = req.body;
+
+  const idErr = validateId(id, "dashboardId");
+  if (idErr) { res.status(400).json({ error: idErr }); return; }
+
+  if (!memoryPatch || typeof memoryPatch !== "object" || Array.isArray(memoryPatch)) {
+    res.status(400).json({ error: "memoryPatch must be an object" });
+    return;
+  }
+
+  const result = await getOwnedDashboard(uid, id);
+  if (!result) { res.status(404).json({ error: "Dashboard not found" }); return; }
+
+  const currentMemory = normalizeDashboardMemory(result.data.memory);
+  const nextMemory = normalizeDashboardMemory({ ...currentMemory, ...memoryPatch });
+
+  await result.ref.update({
+    memory: nextMemory,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  res.json({ ok: true, memory: nextMemory });
+});
+
+// Append dashboard memory activity
+router.post("/:id/memory/activity", async (req, res) => {
+  const { uid } = req.user!;
+  const { id } = req.params;
+  const { activity } = req.body;
+
+  const idErr = validateId(id, "dashboardId");
+  if (idErr) { res.status(400).json({ error: idErr }); return; }
+
+  if (!activity || typeof activity !== "object" || Array.isArray(activity)) {
+    res.status(400).json({ error: "activity must be an object" });
+    return;
+  }
+
+  const result = await getOwnedDashboard(uid, id);
+  if (!result) { res.status(404).json({ error: "Dashboard not found" }); return; }
+
+  const currentMemory = normalizeDashboardMemory(result.data.memory);
+  const recentActivity = [activity, ...currentMemory.recentActivity].slice(0, 12);
+  const nextMemory = {
+    ...currentMemory,
+    recentActivity,
+  };
+
+  await result.ref.update({
+    memory: nextMemory,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  res.json({ ok: true, memory: nextMemory });
 });
 
 // Rename dashboard

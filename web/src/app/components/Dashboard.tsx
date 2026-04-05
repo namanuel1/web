@@ -5,6 +5,14 @@ import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
 import { apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
 import { buildDashboardContext } from "@/lib/dashboard-context";
+import {
+  appendActivity,
+  buildMemoryContext,
+  EMPTY_DASHBOARD_MEMORY,
+  normalizeDashboardMemory,
+  type ActivitySummary,
+  type DashboardMemory,
+} from "@/lib/dashboard-memory";
 import { resolveDashboardRequest, type ResolutionResult } from "@/lib/request-intent";
 
 const STORAGE = "canvas-widgets";
@@ -33,6 +41,7 @@ interface DashboardProps {
   dashboardId: string;
   initialWidgets: WidgetData[];
   initialWidgetState?: Record<string, Record<string, unknown>>;
+  initialMemory?: DashboardMemory;
 }
 
 type ClarificationState = {
@@ -145,9 +154,10 @@ function buildUserMessage(
   ].join("\n\n");
 }
 
-export default function Dashboard({ dashboardId, initialWidgets, initialWidgetState }: DashboardProps) {
+export default function Dashboard({ dashboardId, initialWidgets, initialWidgetState, initialMemory }: DashboardProps) {
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
+  const [memory, setMemory] = useState<DashboardMemory>(normalizeDashboardMemory(initialMemory || EMPTY_DASHBOARD_MEMORY));
   const [loading, setLoading] = useState(false);
   const [thinking, setThinking] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -170,6 +180,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   // Mirrors for stable callbacks
   const wRef = useRef(widgets);
   useEffect(() => { wRef.current = widgets; }, [widgets]);
+  const memoryRef = useRef(memory);
+  useEffect(() => { memoryRef.current = memory; }, [memory]);
   const pRef = useRef(pan);
   useEffect(() => { pRef.current = pan; }, [pan]);
   const zRef = useRef(zoom);
@@ -213,6 +225,17 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         );
       }
     };
+  }, [dashboardId]);
+
+  const recordActivity = useCallback(async (activity: ActivitySummary) => {
+    const nextMemory = appendActivity(memoryRef.current, activity);
+    setMemory(nextMemory);
+
+    try {
+      await apiPost(`/dashboards/${dashboardId}/memory/activity`, { activity });
+    } catch (error) {
+      console.error("Failed to record dashboard memory activity:", error);
+    }
   }, [dashboardId]);
 
   // Space key
@@ -590,6 +613,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       const res = await apiStream("/generate", {
         prompt: fixPrompt,
         dashboardContext: buildDashboardContext(wRef.current, widgetId, fixPrompt),
+        dashboardMemory: buildMemoryContext(memoryRef.current, fixPrompt, widgetId),
         widgetId,
       });
 
@@ -646,6 +670,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         prompt,
         messages,
         dashboardContext: buildDashboardContext(wRef.current, targetWidgetId, prompt),
+        dashboardMemory: buildMemoryContext(memoryRef.current, prompt, targetWidgetId),
         widgetId: targetWidgetId,
       });
 
@@ -703,6 +728,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
           } else if (evt.type === "result") {
             const data = evt;
             const wType = data.widgetType || data.type_ || "html";
+            let activity: ActivitySummary | null = null;
 
             if (targetWidgetId) {
               setWidgets(p => p.map(w => w.id === targetWidgetId ? {
@@ -712,6 +738,16 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
                 code: data.code || w.code,
                 type: wType,
               } : w));
+              activity = {
+                id: `activity_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                prompt,
+                action: "edit",
+                targetWidgetId,
+                resultSummary: `${data.title || "Widget"} updated as a ${wType} widget. ${data.description || ""}`.trim(),
+                sourceIds: [],
+                reusableConfigIds: [],
+                createdAt: new Date().toISOString(),
+              };
               setEditId(null);
             } else {
               const r = ref.current?.getBoundingClientRect();
@@ -740,6 +776,20 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
                 }
                 return next;
               });
+              activity = {
+                id: `activity_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                prompt,
+                action: "create",
+                targetWidgetId: null,
+                resultSummary: `${data.title || "Widget"} created as a ${wType} widget. ${data.description || ""}`.trim(),
+                sourceIds: [],
+                reusableConfigIds: [],
+                createdAt: new Date().toISOString(),
+              };
+            }
+
+            if (activity) {
+              void recordActivity(activity);
             }
           }
         }
@@ -749,7 +799,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     } finally {
       setLoading(false);
     }
-  }, [dashboardId, editId]);
+  }, [dashboardId, editId, recordActivity]);
 
   const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
     setThinking("");

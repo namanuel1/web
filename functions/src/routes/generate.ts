@@ -28,7 +28,7 @@ function normalizeMessages(input: unknown): Anthropic.Messages.MessageParam[] | 
 // ── Route ──────────────────────────────────────────────────────────
 
 router.post("/", async (req, res) => {
-  const { prompt, messages, dashboardContext, widgetId } = req.body;
+  const { prompt, messages, dashboardContext, dashboardMemory, widgetId } = req.body;
   const initialMessages = normalizeMessages(messages);
 
   if (!prompt || typeof prompt !== "string") {
@@ -36,7 +36,7 @@ router.post("/", async (req, res) => {
     return;
   }
 
-  const systemPrompt = buildSystemPrompt(dashboardContext, widgetId || null);
+  const systemPrompt = buildSystemPrompt(dashboardContext, dashboardMemory, prompt, widgetId || null);
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
