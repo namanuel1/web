@@ -1,4 +1,5 @@
 import type { WidgetData } from "@/app/components/Widget";
+import { extractTextAnnotationPlainText } from "@/lib/text-annotation";
 
 const MAX_TEXT_PREVIEW = 1200;
 const MAX_WIDGET_DESCRIPTION = 240;
@@ -127,7 +128,7 @@ export function buildDashboardContext(
   const items: DashboardContextItem[] = widgets.map((widget) => {
     const region = getRegion(widget.layout, bounds);
     const isText = widget.type === "text";
-    const textContent = isText ? clip(compactWhitespace(widget.code || ""), MAX_TEXT_PREVIEW) : undefined;
+    const textContent = isText ? clip(compactWhitespace(extractTextAnnotationPlainText(widget.code || "")), MAX_TEXT_PREVIEW) : undefined;
     return {
       id: widget.id,
       kind: isText ? "text_annotation" : "widget",

@@ -396,6 +396,58 @@ html:has(.canvas) body {
   pointer-events: auto;
 }
 
+.tw-formatbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(225, 202, 150, .06);
+  border-radius: 10px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-2px, -100%) scale(var(--tw-ui-scale, 1));
+  transform-origin: bottom left;
+  transition: opacity .14s var(--ease), transform .14s var(--ease);
+  z-index: 4;
+  box-shadow: none;
+}
+.tw-formatbar-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-2px, calc(-100% - 8px)) scale(var(--tw-ui-scale, 1));
+}
+
+.tw-formatbtn {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(248, 242, 232, .58);
+  font: 600 10px/1 var(--font);
+  letter-spacing: -.02em;
+  cursor: pointer;
+  transition: background .14s var(--ease), color .14s var(--ease), opacity .14s var(--ease);
+}
+.tw-formatbtn:hover {
+  background: rgba(255, 255, 255, .04);
+  color: rgba(248, 242, 232, .84);
+}
+.tw-formatbtn-active {
+  background: rgba(225, 202, 150, .08);
+  color: var(--accent);
+}
+
 .tw-control {
   width: 28px;
   height: 28px;
@@ -440,6 +492,17 @@ html:has(.canvas) body {
 }
 .tw-input::placeholder {
   color: rgba(244, 240, 232, .26);
+}
+.tw-editor {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  caret-color: var(--accent);
+}
+.tw-editor:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(244, 240, 232, .26);
+  pointer-events: none;
 }
 
 .wr-error {

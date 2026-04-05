@@ -1,7 +1,11 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useState, type CSSProperties } from "react";
 import WidgetRenderer from "./WidgetRenderer";
+import {
+  extractTextAnnotationPlainText,
+  normalizeTextAnnotationHtml,
+} from "@/lib/text-annotation";
 
 export interface WidgetData {
   id: string;
@@ -25,6 +29,7 @@ interface WidgetProps {
   serverWidgetState?: Record<string, Record<string, unknown>>;
   shouldAutoFocusText?: boolean;
   onTextAutoFocusDone?: (id: string) => void;
+  canvasZoom?: number;
 }
 
 /* Legacy iframe renderer for old html-based widgets */
@@ -58,6 +63,7 @@ function TextWidget({
   onChange,
   shouldAutoFocus,
   onAutoFocusDone,
+  canvasZoom = 1,
 }: {
   widget: WidgetData;
   isSelected?: boolean;
@@ -65,20 +71,119 @@ function TextWidget({
   onChange?: (id: string, text: string) => void;
   shouldAutoFocus?: boolean;
   onAutoFocusDone?: (id: string) => void;
+  canvasZoom?: number;
 }) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [marks, setMarks] = useState({ bold: false, italic: false, underline: false });
+
+  const syncEditor = useCallback((value: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const html = normalizeTextAnnotationHtml(value);
+    if (editor.innerHTML !== html) {
+      editor.innerHTML = html;
+    }
+  }, []);
+
+  const emitChange = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const html = normalizeTextAnnotationHtml(editor.innerHTML);
+    if (editor.innerHTML !== html) {
+      editor.innerHTML = html;
+    }
+    onChange?.(widget.id, html);
+  }, [onChange, widget.id]);
+
+  const updateSelectionState = useCallback(() => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0 || !editor.contains(selection.anchorNode)) {
+      setHasSelection(false);
+      setMarks({ bold: false, italic: false, underline: false });
+      return;
+    }
+
+    const activeSelection = !selection.isCollapsed && selection.toString().trim().length > 0;
+    setHasSelection(activeSelection);
+    setMarks({
+      bold: document.queryCommandState("bold"),
+      italic: document.queryCommandState("italic"),
+      underline: document.queryCommandState("underline"),
+    });
+  }, []);
+
+  const applyCommand = useCallback((command: "bold" | "italic" | "underline") => {
+    editorRef.current?.focus();
+    document.execCommand(command, false);
+    emitChange();
+    updateSelectionState();
+  }, [emitChange, updateSelectionState]);
+
+  useEffect(() => {
+    syncEditor(widget.code || "");
+  }, [syncEditor, widget.code]);
 
   useEffect(() => {
     if (!shouldAutoFocus) return;
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    const selection = window.getSelection();
+    if (selection) {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
     onAutoFocusDone?.(widget.id);
   }, [onAutoFocusDone, shouldAutoFocus, widget.id]);
 
+  useEffect(() => {
+    const handleSelectionChange = () => updateSelectionState();
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () => document.removeEventListener("selectionchange", handleSelectionChange);
+  }, [updateSelectionState]);
+
+  const uiScale = Number.isFinite(canvasZoom) && canvasZoom > 0 ? 1 / canvasZoom : 1;
+  const hasContent = extractTextAnnotationPlainText(widget.code || "").length > 0;
+
   return (
-    <div className={`tw-root ${isSelected ? "tw-root-selected" : ""}`}>
+    <div
+      className={`tw-root ${isSelected ? "tw-root-selected" : ""}`}
+      style={{ "--tw-ui-scale": String(uiScale) } as CSSProperties}
+    >
+      <div className={`tw-formatbar ${hasSelection ? "tw-formatbar-visible" : ""}`} onPointerDown={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className={`tw-formatbtn ${marks.bold ? "tw-formatbtn-active" : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyCommand("bold")}
+          title="Bold"
+        >
+          B
+        </button>
+        <button
+          type="button"
+          className={`tw-formatbtn ${marks.italic ? "tw-formatbtn-active" : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyCommand("italic")}
+          title="Italic"
+        >
+          I
+        </button>
+        <button
+          type="button"
+          className={`tw-formatbtn ${marks.underline ? "tw-formatbtn-active" : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => applyCommand("underline")}
+          title="Underline"
+        >
+          U
+        </button>
+      </div>
       <div className={`tw-controls ${isSelected ? "tw-controls-visible" : ""}`}>
         <button className="tw-control" onPointerDown={(e) => e.stopPropagation()} onClick={() => onDelete(widget.id)} title="Delete text">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -87,12 +192,24 @@ function TextWidget({
           </svg>
         </button>
       </div>
-      <textarea
-        ref={textareaRef}
-        className="tw-input"
-        value={widget.code}
-        onChange={(e) => onChange?.(widget.id, e.target.value)}
-        placeholder="Type here"
+      <div
+        ref={editorRef}
+        className={`tw-input tw-editor ${hasContent ? "" : "tw-editor-empty"}`}
+        contentEditable
+        suppressContentEditableWarning
+        data-placeholder="Type here"
+        onInput={emitChange}
+        onBlur={() => {
+          emitChange();
+          setHasSelection(false);
+          setMarks({ bold: false, italic: false, underline: false });
+        }}
+        onPaste={(e) => {
+          e.preventDefault();
+          const text = e.clipboardData.getData("text/plain");
+          document.execCommand("insertText", false, text);
+          emitChange();
+        }}
         spellCheck={false}
       />
     </div>
@@ -111,6 +228,7 @@ export default function Widget({
   serverWidgetState,
   shouldAutoFocusText,
   onTextAutoFocusDone,
+  canvasZoom,
 }: WidgetProps) {
   const isReact = widget.type === "react" && widget.code;
   const isText = widget.type === "text";
@@ -151,6 +269,7 @@ export default function Widget({
           onChange={onTextChange}
           shouldAutoFocus={shouldAutoFocusText}
           onAutoFocusDone={onTextAutoFocusDone}
+          canvasZoom={canvasZoom}
         />
       ) : isReact ? (
         <WidgetRenderer

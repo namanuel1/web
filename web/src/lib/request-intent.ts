@@ -1,4 +1,5 @@
 import type { WidgetData } from "@/app/components/Widget";
+import { extractTextAnnotationPlainText } from "@/lib/text-annotation";
 
 type ElementKind = "widget" | "text_annotation";
 
@@ -120,7 +121,8 @@ function scoreWidgetMatch(
   selectedId: string | null,
   widgets: WidgetData[],
 ): number {
-  const haystack = `${widget.title} ${widget.description} ${widget.code}`.toLowerCase();
+  const body = widget.type === "text" ? extractTextAnnotationPlainText(widget.code) : widget.code;
+  const haystack = `${widget.title} ${widget.description} ${body}`.toLowerCase();
   const kind = inferKind(widget);
   let score = 0;
 
