@@ -9,6 +9,7 @@ import textEditRoutes from "./routes/textEdit.js";
 import checkoutRoutes from "./routes/checkout.js";
 import webhookRoutes from "./routes/webhooks.js";
 import subscriptionRoutes from "./routes/subscription.js";
+import savedWidgetRoutes from "./routes/savedWidgets.js";
 
 const app = express();
 
@@ -71,6 +72,7 @@ app.use("/subscription", subscriptionRoutes);
 
 // Dashboard CRUD
 app.use("/dashboards", dashboardRoutes);
+app.use("/saved-widgets", savedWidgetRoutes);
 
 // Widget generation (SSE streaming)
 app.use("/generate", writeLimiter, generateRoutes);

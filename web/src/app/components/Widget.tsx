@@ -11,6 +11,7 @@ export interface WidgetData {
   html?: string; // legacy — kept for backward compat with localStorage
   type?: "react" | "html" | "text";
   layout: { x: number; y: number; w: number; h: number };
+  savedWidgetId?: string | null;
 }
 
 interface WidgetProps {
@@ -18,6 +19,7 @@ interface WidgetProps {
   isSelected?: boolean;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  onSaveTemplate?: (id: string) => void;
   onTextChange?: (id: string, text: string) => void;
   onRuntimeError?: (widgetId: string, error: string, code: string) => void;
   isFixing?: boolean;
@@ -104,6 +106,7 @@ export default function Widget({
   isSelected,
   onEdit,
   onDelete,
+  onSaveTemplate,
   onTextChange,
   onRuntimeError,
   isFixing,
@@ -127,6 +130,13 @@ export default function Widget({
             <span className="w-title">{widget.title}</span>
           </div>
           <div className="w-actions" onPointerDown={(e) => e.stopPropagation()}>
+            <button onClick={() => onSaveTemplate?.(widget.id)} className="w-action" title="Save for later">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
+            </button>
             <button onClick={() => onEdit(widget.id)} className="w-action" title="Edit widget">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />

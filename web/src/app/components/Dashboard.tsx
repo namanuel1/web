@@ -3,8 +3,9 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
-import { apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
 import { buildDashboardContext } from "@/lib/dashboard-context";
+import type { SavedWidget } from "@/lib/saved-widgets";
 import {
   appendActivity,
   buildMemoryContext,
@@ -51,6 +52,10 @@ type ClarificationState = {
   widgetId: string | null;
 };
 
+type SavedWidgetsResponse = {
+  savedWidgets: SavedWidget[];
+};
+
 function appendThinkingLine(previous: string, nextLine: string): string {
   return previous ? `${previous}\n${nextLine}` : nextLine;
 }
@@ -60,6 +65,25 @@ function blurActiveEditor() {
   if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     active.blur();
   }
+}
+
+function readStoredWidgetState(
+  widgetId: string,
+  fallback?: Record<string, unknown>,
+): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(`ws:${widgetId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    }
+  } catch {
+    // Ignore malformed local cache and fall back to known state.
+  }
+
+  return fallback ? { ...fallback } : {};
 }
 
 function isEditingTarget(target: HTMLElement) {
@@ -173,6 +197,13 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   const [space, setSpace] = useState(false);
   const [fixingWidgets, setFixingWidgets] = useState<Set<string>>(new Set());
   const [textFocusId, setTextFocusId] = useState<string | null>(null);
+  const [widgetState, setWidgetState] = useState<Record<string, Record<string, unknown>>>(initialWidgetState || {});
+  const [savedWidgets, setSavedWidgets] = useState<SavedWidget[]>([]);
+  const [savedWidgetsOpen, setSavedWidgetsOpen] = useState(false);
+  const [savedWidgetsLoading, setSavedWidgetsLoading] = useState(false);
+  const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null);
+  const [deletingSavedWidgetId, setDeletingSavedWidgetId] = useState<string | null>(null);
+  const [toolboxOpen, setToolboxOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
   const raf = useRef(0);
@@ -191,6 +222,30 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
 
   // Mark mounted
   useEffect(() => { setMounted(true); }, []);
+
+  const loadSavedWidgets = useCallback(async () => {
+    setSavedWidgetsLoading(true);
+    try {
+      const data = await apiGet<SavedWidgetsResponse>("/saved-widgets");
+      setSavedWidgets(data.savedWidgets || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load saved widgets");
+    } finally {
+      setSavedWidgetsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSavedWidgets();
+  }, [loadSavedWidgets]);
+
+  useEffect(() => {
+    if (!toolboxOpen) return;
+
+    const onWindowPointerDown = () => setToolboxOpen(false);
+    window.addEventListener("pointerdown", onWindowPointerDown);
+    return () => window.removeEventListener("pointerdown", onWindowPointerDown);
+  }, [toolboxOpen]);
 
   // Save to API (debounced) + localStorage write-through cache
   const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -406,9 +461,19 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
 
   const del = useCallback((id: string) => {
     setWidgets(p => p.filter(w => w.id !== id));
+    setWidgetState((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setEditId(p => p === id ? null : p);
     setSelId(p => p === id ? null : p);
     setTextFocusId(p => p === id ? null : p);
+    try {
+      localStorage.removeItem(`ws:${id}`);
+    } catch {
+      // Ignore local cleanup failures.
+    }
   }, []);
 
   const edit = useCallback((id: string) => {
@@ -447,6 +512,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         code: "",
         type: "text",
         layout: { x: snap(cx - width / 2), y: snap(cy - height / 2), w: width, h: height },
+        savedWidgetId: null,
       },
     ]);
     setSelId(id);
@@ -904,6 +970,111 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     void runGeneration(answer, resumedMessages, clarification.widgetId);
   }, [clarification, runGeneration]);
 
+  const saveWidgetForLater = useCallback(async (widgetId: string) => {
+    if (savingWidgetId === widgetId) return;
+
+    const widget = wRef.current.find((item) => item.id === widgetId);
+    if (!widget) {
+      setError("I couldn't find that widget anymore.");
+      return;
+    }
+
+    setSavingWidgetId(widgetId);
+    try {
+      const currentState = readStoredWidgetState(widgetId, widgetState[widgetId]);
+      const payload = {
+        title: widget.title,
+        description: widget.description,
+        type: widget.type || "react",
+        code: widget.code,
+        html: widget.html || "",
+        defaultSize: { w: widget.layout.w, h: widget.layout.h },
+        defaultState: currentState,
+        sourceDashboardId: dashboardId,
+        sourceWidgetId: widget.id,
+      };
+
+      const existingId = widget.savedWidgetId || null;
+
+      if (existingId) {
+        await apiPatch(`/saved-widgets/${existingId}`, payload);
+        setSavedWidgets((prev) => prev.map((item) => (
+          item.id === existingId
+            ? { ...item, ...payload }
+            : item
+        )));
+      } else {
+        const result = await apiPost<{ id: string }>("/saved-widgets", payload);
+        const savedWidget: SavedWidget = {
+          id: result.id,
+          ...payload,
+        };
+        setSavedWidgets((prev) => [savedWidget, ...prev]);
+        setWidgets((prev) => prev.map((item) => (
+          item.id === widgetId
+            ? { ...item, savedWidgetId: result.id }
+            : item
+        )));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save widget");
+    } finally {
+      setSavingWidgetId(null);
+    }
+  }, [dashboardId, savingWidgetId, widgetState]);
+
+  const insertSavedWidget = useCallback((savedWidget: SavedWidget) => {
+    const r = ref.current?.getBoundingClientRect();
+    const cp = pRef.current;
+    const cz = zRef.current;
+    const width = savedWidget.defaultSize?.w ?? 400;
+    const height = savedWidget.defaultSize?.h ?? 320;
+    const cx = r ? (r.width / 2 - cp.x) / cz : 400;
+    const cy = r ? (r.height / 2 - cp.y) / cz : 300;
+    const id = uid();
+
+    setWidgets((prev) => {
+      const layout = findOpenWidgetPlacement(prev, { x: cx, y: cy }, { w: width, h: height });
+      return [
+        ...prev,
+        {
+          id,
+          title: savedWidget.title,
+          description: savedWidget.description,
+          code: savedWidget.code,
+          html: savedWidget.html,
+          type: savedWidget.type || "react",
+          layout,
+          savedWidgetId: savedWidget.id,
+        },
+      ];
+    });
+
+    setWidgetState((prev) => ({
+      ...prev,
+      [id]: { ...(savedWidget.defaultState || {}) },
+    }));
+    setSelId(id);
+    setSavedWidgetsOpen(false);
+  }, []);
+
+  const deleteSavedWidget = useCallback(async (savedWidgetId: string) => {
+    setDeletingSavedWidgetId(savedWidgetId);
+    try {
+      await apiDelete(`/saved-widgets/${savedWidgetId}`);
+      setSavedWidgets((prev) => prev.filter((item) => item.id !== savedWidgetId));
+      setWidgets((prev) => prev.map((item) => (
+        item.savedWidgetId === savedWidgetId
+          ? { ...item, savedWidgetId: null }
+          : item
+      )));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete saved widget");
+    } finally {
+      setDeletingSavedWidgetId(null);
+    }
+  }, []);
+
   // Don't render until client-side hydration is complete
   if (!mounted) return <div className="canvas" />;
 
@@ -960,11 +1131,12 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
               isSelected={selId === w.id}
               onEdit={edit}
               onDelete={del}
+              onSaveTemplate={saveWidgetForLater}
               onTextChange={updateTextWidget}
               onRuntimeError={autoFix}
               isFixing={fixingWidgets.has(w.id)}
               dashboardId={dashboardId}
-              serverWidgetState={initialWidgetState}
+              serverWidgetState={widgetState}
               shouldAutoFocusText={textFocusId === w.id}
               onTextAutoFocusDone={(id) => setTextFocusId((current) => current === id ? null : current)}
             />
@@ -1043,17 +1215,110 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       </div>
 
       <div className="toolbox" onPointerDown={e => e.stopPropagation()}>
-        <button className="toolbox-text-button" onClick={createTextWidget} title="Text">
-          <span className="toolbox-text-hint">Text</span>
+        <button
+          className={`toolbox-trigger ${toolboxOpen ? "toolbox-trigger-open" : ""}`}
+          onClick={() => setToolboxOpen((current) => !current)}
+          title="Canvas tools"
+          aria-label="Canvas tools"
+        >
           <span className="toolbox-text-icon">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 6h16" />
-              <path d="M12 6v12" />
-              <path d="M8 18h8" />
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
             </svg>
           </span>
         </button>
+
+        {toolboxOpen && (
+          <div className="toolbox-menu">
+            <button
+              className="toolbox-menu-item"
+              onClick={() => {
+                createTextWidget();
+                setToolboxOpen(false);
+              }}
+            >
+              <span className="toolbox-menu-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 6h16" />
+                  <path d="M12 6v12" />
+                  <path d="M8 18h8" />
+                </svg>
+              </span>
+              <span className="toolbox-menu-copy">
+                <span className="toolbox-menu-title">Text annotation</span>
+                <span className="toolbox-menu-desc">Add a new text note to the canvas.</span>
+              </span>
+            </button>
+            <button
+              className="toolbox-menu-item"
+              onClick={() => {
+                setSavedWidgetsOpen(true);
+                setToolboxOpen(false);
+              }}
+            >
+              <span className="toolbox-menu-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                  <polyline points="17 21 17 13 7 13 7 21" />
+                  <polyline points="7 3 7 8 15 8" />
+                </svg>
+              </span>
+              <span className="toolbox-menu-copy">
+                <span className="toolbox-menu-title">Saved widgets</span>
+                <span className="toolbox-menu-desc">Browse reusable widgets you saved earlier.</span>
+              </span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {savedWidgetsOpen && (
+        <div className="saved-widgets-modal" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="saved-widgets-backdrop" onClick={() => setSavedWidgetsOpen(false)} />
+          <div className="saved-widgets-panel">
+            <div className="saved-widgets-header">
+              <div>
+                <div className="saved-widgets-title">Saved widgets</div>
+                <div className="saved-widgets-subtitle">Reuse any saved widget in this dashboard.</div>
+              </div>
+              <button className="saved-widgets-close" onClick={() => setSavedWidgetsOpen(false)} aria-label="Close saved widgets">
+                &times;
+              </button>
+            </div>
+
+            {savedWidgetsLoading ? (
+              <div className="saved-widgets-empty">Loading saved widgets...</div>
+            ) : savedWidgets.length === 0 ? (
+              <div className="saved-widgets-empty">Save a widget from its toolbar and it will appear here.</div>
+            ) : (
+              <div className="saved-widgets-list">
+                {savedWidgets.map((item) => (
+                  <div key={item.id} className="saved-widgets-item">
+                    <div className="saved-widgets-item-copy">
+                      <div className="saved-widgets-item-title">{item.title}</div>
+                      <div className="saved-widgets-item-desc">{item.description || "No description provided."}</div>
+                    </div>
+                    <div className="saved-widgets-item-actions">
+                      <button className="saved-widgets-action saved-widgets-action-primary" onClick={() => insertSavedWidget(item)}>
+                        Use
+                      </button>
+                      <button
+                        className="saved-widgets-action"
+                        onClick={() => deleteSavedWidget(item.id)}
+                        disabled={deletingSavedWidgetId === item.id}
+                      >
+                        {deletingSavedWidgetId === item.id ? "Deleting..." : "Delete"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Error toast */}
       {error && (
