@@ -75,7 +75,7 @@ function LoginForm() {
     <div className="auth-page">
       <div className="auth-card">
         <h1 className="auth-title">Sign in</h1>
-        <p className="auth-subtitle">Welcome back to Canvas</p>
+        <p className="auth-subtitle">Welcome back to Modelitt</p>
 
         {error && (
           <div className="auth-error" onClick={clearError}>

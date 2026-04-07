@@ -94,8 +94,8 @@ export function Hero() {
 
           {/* Subtitle */}
           <p className="mx-auto max-w-[520px] text-[1.05rem] leading-[1.7] text-white/40 md:text-[1.15rem] mb-10">
-            An AI-powered canvas where you create custom dashboards, tools,
-            and workflows with dynamic UI — built around how you actually work.
+            Describe what you need. Get a live, interactive dashboard, powered
+            by AI that researches, builds, and updates in real time.
           </p>
 
           {/* CTAs */}

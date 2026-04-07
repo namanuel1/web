@@ -65,7 +65,7 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {/* Monthly */}
       <button
-        onClick={() => handleSubscribe("monthly")}
+        onClick={() => handleSubscribe("standard_monthly")}
         disabled={loading !== null}
         className="group relative flex flex-col rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 text-left transition-all duration-300 hover:border-white/[0.12] hover:bg-white/[0.04] hover:shadow-[0_8px_32px_rgba(0,0,0,0.2)] disabled:cursor-not-allowed disabled:opacity-40"
       >
@@ -76,10 +76,10 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
         </div>
         <div className="mt-3 h-px w-full bg-linear-to-r from-white/[0.06] to-transparent" />
         <span className="mt-3 text-[12px] leading-relaxed text-white/30">
-          {hasUsedTrial ? "Cancel anytime." : "7-day free trial. Cancel anytime."}
+          {hasUsedTrial ? "Cancel anytime." : "1-month free trial. Cancel anytime."}
         </span>
         <div className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-2.5 text-[13px] font-medium text-white/60 ring-1 ring-white/[0.06] transition-all duration-300 group-hover:bg-white/[0.1] group-hover:text-white/80 group-hover:ring-white/[0.1]">
-          {loading === "monthly" ? (
+          {loading === "standard_monthly" ? (
             <span className="text-[#E1CA96]">Redirecting...</span>
           ) : (
             hasUsedTrial ? "Subscribe" : "Start free trial"
@@ -89,7 +89,7 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
 
       {/* Yearly */}
       <button
-        onClick={() => handleSubscribe("yearly")}
+        onClick={() => handleSubscribe("standard_yearly")}
         disabled={loading !== null}
         className="group relative flex flex-col rounded-2xl border border-[#E1CA96]/[0.12] bg-[#E1CA96]/[0.03] p-5 text-left transition-all duration-300 hover:border-[#E1CA96]/[0.2] hover:bg-[#E1CA96]/[0.05] hover:shadow-[0_8px_32px_rgba(225,202,150,0.06)] disabled:cursor-not-allowed disabled:opacity-40"
       >
@@ -98,15 +98,15 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
         </div>
         <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-white/20">Yearly</span>
         <div className="mt-3 flex items-baseline gap-1">
-          <span className="text-[28px] font-semibold tracking-tight text-white">$49.99</span>
+          <span className="text-[28px] font-semibold tracking-tight text-white">$89.99</span>
           <span className="text-[13px] text-white/20">/year</span>
         </div>
         <div className="mt-3 h-px w-full bg-linear-to-r from-[#E1CA96]/[0.1] to-transparent" />
         <span className="mt-3 text-[12px] leading-relaxed text-white/30">
-          {hasUsedTrial ? "Save 5 months." : "7-day free trial. Save 5 months."}
+          {hasUsedTrial ? "Save 3 months." : "1-month free trial. Save 3 months."}
         </span>
         <div className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#E1CA96] py-2.5 text-[13px] font-semibold text-[#111] shadow-[0_0_24px_rgba(225,202,150,0.1)] transition-all duration-300 group-hover:shadow-[0_0_32px_rgba(225,202,150,0.15)]">
-          {loading === "yearly" ? (
+          {loading === "standard_yearly" ? (
             "Redirecting..."
           ) : (
             hasUsedTrial ? "Subscribe" : "Start free trial"
@@ -319,7 +319,7 @@ export default function SettingsPage() {
   return (
     <>
       <header className="app-header">
-        <span className="app-header-logo">Canvas</span>
+        <span className="app-header-logo">Modelitt</span>
         <div className="app-header-user">
           <span className="app-header-email">
             {user?.displayName || user?.email}

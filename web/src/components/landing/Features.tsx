@@ -23,7 +23,7 @@ const features: Feature[] = [
     icon: BarChart3,
     title: "Live Data, On Demand",
     description:
-      "Connect to real-time data sources — markets, APIs, databases. Your canvas always reflects what's happening now.",
+      "Connect to real-time data sources like markets, APIs, and databases. Your canvas always reflects what's happening now.",
   },
   {
     icon: FileSearch,
@@ -35,13 +35,13 @@ const features: Feature[] = [
     icon: TrendingUp,
     title: "Dynamic, Not Static",
     description:
-      "Every widget updates in real time. No manual refreshes, no stale exports — your workspace stays alive.",
+      "Every widget updates in real time. No manual refreshes, no stale exports. Your workspace stays alive.",
   },
   {
     icon: LayoutDashboard,
     title: "Infinite Canvas",
     description:
-      "Drag, stack, and resize anything. Build the exact layout you need — no templates, no constraints.",
+      "Drag, stack, and resize anything. Build the exact layout you need. No templates, no constraints.",
   },
   {
     icon: LineChart,
@@ -53,7 +53,7 @@ const features: Feature[] = [
     icon: Newspaper,
     title: "Share and Collaborate",
     description:
-      "Turn your canvas into a shareable dashboard, a client deliverable, or a team workspace — one click.",
+      "Turn your canvas into a shareable dashboard, a client deliverable, or a team workspace. One click.",
   },
 ];
 
@@ -116,7 +116,7 @@ export function Features() {
               Your workspace. Your rules.
             </h2>
             <p className="text-[15px] leading-[1.6] text-white/35">
-              AI that builds with you — dynamic interfaces, live data, and workflows that adapt to what you need.
+              AI that builds with you. Dynamic interfaces, live data, and workflows that adapt to what you need.
             </p>
           </div>
 

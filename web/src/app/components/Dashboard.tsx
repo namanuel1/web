@@ -1218,8 +1218,8 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         <button
           className={`toolbox-trigger ${toolboxOpen ? "toolbox-trigger-open" : ""}`}
           onClick={() => setToolboxOpen((current) => !current)}
-          title="Canvas tools"
-          aria-label="Canvas tools"
+          title="Modelitt tools"
+          aria-label="Modelitt tools"
         >
           <span className="toolbox-text-icon">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">

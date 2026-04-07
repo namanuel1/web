@@ -9,8 +9,8 @@ const FRAME_INDICES = [
   15, 16, 17, 18, 19, 20,                                       // submit + AI starts building (6)
   22, 24, 26, 28, 30, 33, 36, 39, 42, 45,                      // AI building (10)
   48, 50, 52, 55, 58, 60,                                       // building continued (6)
-  70, 70, 70, 70, 70, 70, 70, 70,                              // widget appearing (8)
-  70, 70, 70, 70, 70                                            // final full-size widget (5)
+  63, 63, 65, 65, 65, 65, 65, 65,                              // widget appears enlarged (8)
+  65, 65, 65, 65, 65                                            // final enlarged widget — hold (5)
 ];
 
 const TOTAL = FRAME_INDICES.length;

@@ -177,7 +177,7 @@ export default function DashboardsPage() {
     <div className="min-h-screen bg-[#161C16]">
       {/* Header */}
       <header className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center justify-between border-b border-white/[0.04] bg-[#161C16]/80 px-6 backdrop-blur-2xl">
-        <span className="text-[16px] font-bold tracking-[-0.03em] text-[#E1CA96]">Canvas</span>
+        <span className="text-[16px] font-bold tracking-[-0.03em] text-[#E1CA96]">Modelitt</span>
         <div className="flex items-center gap-2.5">
           <span className="hidden sm:block text-[12px] text-white/20">{user?.displayName || user?.email}</span>
           <button

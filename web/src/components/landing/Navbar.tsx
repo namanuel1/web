@@ -36,7 +36,7 @@ export function Navbar() {
           {/* Left: Logo + nav */}
           <div className="flex items-center gap-10">
             <Link href="/" className="text-[19px] font-bold tracking-[-0.03em] text-[#E1CA96]">
-              Canvas
+              Modelitt
             </Link>
             <div className="hidden md:flex items-center gap-8">
               <a

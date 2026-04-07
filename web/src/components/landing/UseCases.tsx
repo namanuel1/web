@@ -15,7 +15,7 @@ const personas = [
     icon: Search,
     title: "Financial Research",
     description:
-      "Build due diligence dashboards with live market data, AI analysis, and competitor comparisons — all on one canvas.",
+      "Build due diligence dashboards with live market data, AI analysis, and competitor comparisons. All on one canvas.",
   },
   {
     icon: Building2,
@@ -33,7 +33,7 @@ const personas = [
     icon: GraduationCap,
     title: "Students & Academics",
     description:
-      "Create research workspaces, data visualizations, and analysis tools — no coding background needed.",
+      "Create research workspaces, data visualizations, and analysis tools. No coding background needed.",
   },
   {
     icon: Users,
@@ -45,7 +45,7 @@ const personas = [
     icon: Briefcase,
     title: "Founders & PMs",
     description:
-      "Build investor dashboards, competitive landscapes, and product analytics — tools that used to need an engineer.",
+      "Build investor dashboards, competitive landscapes, and product analytics. Tools that used to need an engineer.",
   },
 ];
 
@@ -73,7 +73,7 @@ export function UseCases() {
               One platform. Endless use cases.
             </h2>
             <p className="text-[15px] leading-[1.6] text-white/35">
-              From Wall Street to ops teams — see how people build with Canvas.
+              From Wall Street to ops teams, see how people build with Modelitt.
             </p>
           </div>
 

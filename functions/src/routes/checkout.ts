@@ -67,7 +67,7 @@ router.post("/create-checkout-session", async (req, res) => {
       mode: "subscription",
       ...(!hasUsedTrial && {
         subscription_data: {
-          trial_period_days: 7,
+          trial_period_days: 30,
         },
       }),
       success_url: success_url || `${origin}/dashboards?checkout=success&session_id={CHECKOUT_SESSION_ID}`,

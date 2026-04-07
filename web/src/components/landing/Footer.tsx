@@ -10,11 +10,11 @@ export function Footer() {
           {/* Brand */}
           <div>
             <h3 className="mb-3 text-[17px] font-semibold tracking-[-0.02em] text-[#E1CA96]">
-              Canvas
+              Modelitt
             </h3>
             <p className="max-w-[280px] text-[13px] leading-[1.7] text-white/25">
-              AI-powered financial research dashboards for modern teams.
-              Analyze, compare, and report faster than ever.
+              Turn ideas into live dashboards with AI. Research, visualize,
+              and share. No code required.
             </p>
           </div>
 
@@ -65,10 +65,10 @@ export function Footer() {
         {/* Bottom */}
         <div className="mt-14 flex flex-col gap-2 border-t border-white/[0.04] pt-6 text-[11px] md:flex-row md:items-center md:justify-between">
           <span className="text-white/20">
-            &copy; {new Date().getFullYear()} Canvas. All rights reserved.
+            &copy; {new Date().getFullYear()} Modelitt. All rights reserved.
           </span>
           <span className="text-white/[0.12]">
-            AI-powered financial research, built for depth.
+            AI-native dashboards, built for depth.
           </span>
         </div>
       </div>

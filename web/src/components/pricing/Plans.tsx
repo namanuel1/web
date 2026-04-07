@@ -14,10 +14,10 @@ export function Plans() {
         name="Monthly"
         price="$9.99"
         period="/month"
-        lookupKey="monthly"
-        ctaLabel="Start 7-day free trial"
+        lookupKey="standard_monthly"
+        ctaLabel="Start 1-month free trial"
         features={[
-          "7-day free trial",
+          "1-month free trial",
           "Unlimited dashboards",
           "AI due diligence reports",
           "Real-time stock data",
@@ -25,16 +25,16 @@ export function Plans() {
       />
       <PlanCard
         name="Yearly"
-        price="$49.99"
+        price="$89.99"
         period="/year"
-        badge="Save 5 months"
-        lookupKey="yearly"
-        ctaLabel="Start 7-day free trial"
+        badge="Save 3 months"
+        lookupKey="standard_yearly"
+        ctaLabel="Start 1-month free trial"
         featured
         features={[
-          "7-day free trial",
+          "1-month free trial",
           "Everything in Monthly",
-          "5 months free",
+          "3 months free",
         ]}
       />
     </div>
@@ -133,8 +133,8 @@ function PlanCard({
       <div className="mt-auto space-y-3">
         <p className="text-[12px] text-white/20">
           {featured
-            ? "Best value for teams shipping every week. 7-day free trial included."
-            : "Flexible option when you need research on demand. Try free for 7 days."}
+            ? "Best value for teams shipping every week. 1-month free trial included."
+            : "Flexible option when you need research on demand. Try free for 1 month."}
         </p>
         <button
           onClick={handleCheckout}

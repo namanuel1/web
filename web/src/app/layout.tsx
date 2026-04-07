@@ -8,8 +8,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Canvas - AI Dashboard",
-  description: "Dynamic AI-powered dashboard canvas",
+  title: "Modelitt - AI Dashboard",
+  description: "AI-native dashboards that research, build, and update in real time.",
 };
 
 export default function RootLayout({
