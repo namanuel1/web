@@ -5,6 +5,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  sendEmailVerification,
   signInWithPopup,
   GoogleAuthProvider,
   signOut,
@@ -47,6 +48,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const auth = getClientAuth();
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name });
+      await sendEmailVerification(cred.user);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Registration failed";
       set({ error: msg });

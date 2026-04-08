@@ -121,6 +121,13 @@ export async function requireAuth(
 ): Promise<void> {
   try {
     const decoded = await verifyFirebaseBearerToken(req.headers.authorization);
+
+    // Block unverified email/password users from all protected routes
+    if (!decoded.emailVerified) {
+      res.status(403).json({ error: "Email not verified" });
+      return;
+    }
+
     req.user = {
       uid: decoded.uid,
       email: decoded.email,

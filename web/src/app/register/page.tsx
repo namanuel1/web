@@ -43,7 +43,8 @@ function RegisterForm() {
     setSubmitting(true);
     try {
       await register(email, password, "");
-      await handlePostAuth();
+      // Email/password users must verify before accessing the app
+      router.push("/verify-email");
     } catch {
       // error is set in store
       setSubmitting(false);

@@ -17,6 +17,14 @@ export function proxy(request: NextRequest) {
 
   const hasAuthCookie = request.cookies.has("fb-auth");
 
+  // Allow /verify-email for authenticated users (they may not be verified yet)
+  if (pathname === "/verify-email") {
+    if (!hasAuthCookie) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    return NextResponse.next();
+  }
+
   // Authenticated user on login/register → redirect to dashboard list
   if (hasAuthCookie && PUBLIC_PATHS.includes(pathname)) {
     return NextResponse.redirect(new URL("/dashboards", request.url));

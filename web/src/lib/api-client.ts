@@ -2,20 +2,53 @@ import { getClientAuth } from "./firebase";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/financeresearcher/us-central1/api";
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
   const auth = getClientAuth();
   const user = auth.currentUser;
   if (!user) throw new Error("Not authenticated");
-  const token = await user.getIdToken(); // auto-refreshes if within 5 min of expiry
+  const token = await user.getIdToken(forceRefresh);
   return {
     "Content-Type": "application/json",
     Authorization: `Bearer ${token}`,
   };
 }
 
+/**
+ * If a response is 403 "Email not verified", force-refresh the token
+ * (in case the user just verified) and retry once. If still 403, redirect.
+ */
+async function handleEmailNotVerified(
+  res: Response,
+  retryFn: () => Promise<Response>,
+): Promise<Response> {
+  if (res.status !== 403) return res;
+  const body = await res.clone().json().catch(() => ({}));
+  if (body.error !== "Email not verified") return res;
+
+  // Force-refresh token and retry once
+  const auth = getClientAuth();
+  const user = auth.currentUser;
+  if (user) {
+    await user.reload();
+    if (user.emailVerified) {
+      await user.getIdToken(true);
+      return retryFn();
+    }
+  }
+
+  // Still unverified — redirect
+  window.location.href = "/verify-email";
+  // Return original response (redirect will interrupt execution)
+  return res;
+}
+
 export async function apiGet<T = unknown>(path: string): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, { headers });
+  let res = await fetch(`${API_BASE}${path}`, { headers });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { headers: h });
+  });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || `Request failed: ${res.status}`);
@@ -25,10 +58,11 @@ export async function apiGet<T = unknown>(path: string): Promise<T> {
 
 export async function apiPost<T = unknown>(path: string, body?: unknown): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+  const reqBody = body !== undefined ? JSON.stringify(body) : undefined;
+  let res = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: reqBody });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { method: "POST", headers: h, body: reqBody });
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -39,10 +73,11 @@ export async function apiPost<T = unknown>(path: string, body?: unknown): Promis
 
 export async function apiPut<T = unknown>(path: string, body?: unknown): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "PUT",
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+  const reqBody = body !== undefined ? JSON.stringify(body) : undefined;
+  let res = await fetch(`${API_BASE}${path}`, { method: "PUT", headers, body: reqBody });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { method: "PUT", headers: h, body: reqBody });
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -53,10 +88,11 @@ export async function apiPut<T = unknown>(path: string, body?: unknown): Promise
 
 export async function apiPatch<T = unknown>(path: string, body?: unknown): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "PATCH",
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+  const reqBody = body !== undefined ? JSON.stringify(body) : undefined;
+  let res = await fetch(`${API_BASE}${path}`, { method: "PATCH", headers, body: reqBody });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { method: "PATCH", headers: h, body: reqBody });
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -67,9 +103,10 @@ export async function apiPatch<T = unknown>(path: string, body?: unknown): Promi
 
 export async function apiDelete<T = unknown>(path: string): Promise<T> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "DELETE",
-    headers,
+  let res = await fetch(`${API_BASE}${path}`, { method: "DELETE", headers });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { method: "DELETE", headers: h });
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -81,10 +118,11 @@ export async function apiDelete<T = unknown>(path: string): Promise<T> {
 /** SSE streaming fetch with auth. Returns the raw Response for manual reading. */
 export async function apiStream(path: string, body: unknown): Promise<Response> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
+  const reqBody = JSON.stringify(body);
+  let res = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: reqBody });
+  res = await handleEmailNotVerified(res, async () => {
+    const h = await getAuthHeaders(true);
+    return fetch(`${API_BASE}${path}`, { method: "POST", headers: h, body: reqBody });
   });
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
