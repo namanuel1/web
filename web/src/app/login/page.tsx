@@ -4,6 +4,8 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth-store";
 import { getClientAuth } from "@/lib/firebase";
+import { clearCheckoutOrigin, rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
+import { categorizeAuthError, inferPlanTier } from "@/lib/analytics/events";
 import { redirectToCheckout } from "@/lib/checkout";
 
 export default function LoginPage() {
@@ -18,6 +20,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const plan = searchParams.get("plan");
+  const planTier = inferPlanTier(plan);
   const { login, loginWithGoogle, error, clearError } = useAuthStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,9 +33,22 @@ function LoginForm() {
       const auth = getClientAuth();
       const idToken = await auth.currentUser?.getIdToken();
       if (idToken) {
-        const url = await redirectToCheckout(idToken, plan);
-        window.location.href = url;
-        return;
+        try {
+          rememberCheckoutOrigin("post_auth");
+          trackEvent("checkout_start", {
+            checkout_origin: "post_auth",
+            plan_key: plan,
+            plan_tier: planTier,
+          });
+          const url = await redirectToCheckout(idToken, plan);
+          window.location.href = url;
+          return;
+        } catch (error) {
+          clearCheckoutOrigin();
+          setRedirecting(false);
+          alert(error instanceof Error ? error.message : "Failed to start checkout.");
+          throw error;
+        }
       }
     }
     router.push("/dashboards");
@@ -42,10 +58,29 @@ function LoginForm() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      trackEvent("login_start", {
+        auth_method: "password",
+        plan_key: plan,
+        source_surface: "login_form",
+      });
       await login(email, password);
+      trackEvent("login_complete", {
+        auth_method: "password",
+        plan_key: plan,
+      });
+    } catch (error) {
+      trackEvent("auth_failure", {
+        auth_flow: "login",
+        auth_method: "password",
+        error_type: categorizeAuthError(error),
+      });
+      setSubmitting(false);
+      return;
+    }
+
+    try {
       await handlePostAuth();
     } catch {
-      // error is set in store
       setSubmitting(false);
     }
   }
@@ -53,10 +88,29 @@ function LoginForm() {
   async function handleGoogle() {
     setSubmitting(true);
     try {
+      trackEvent("login_start", {
+        auth_method: "google",
+        plan_key: plan,
+        source_surface: "login_google_button",
+      });
       await loginWithGoogle();
+      trackEvent("login_complete", {
+        auth_method: "google",
+        plan_key: plan,
+      });
+    } catch (error) {
+      trackEvent("auth_failure", {
+        auth_flow: "login",
+        auth_method: "google",
+        error_type: categorizeAuthError(error),
+      });
+      setSubmitting(false);
+      return;
+    }
+
+    try {
       await handlePostAuth();
     } catch {
-      // error is set in store
       setSubmitting(false);
     }
   }

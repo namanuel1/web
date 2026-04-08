@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
+import { bucketDashboardCount, bucketWidgetCount } from "@/lib/analytics/events";
 import { useAuthStore } from "@/store/auth-store";
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api-client";
 import { migrateLocalStorage } from "@/lib/migrate-local";
@@ -135,6 +137,10 @@ export default function DashboardsPage() {
     try {
       const data = await apiGet<{ dashboards: DashboardMeta[] }>("/dashboards");
       setDashboards(data.dashboards);
+      trackEvent("dashboard_list_view", {
+        dashboard_count: data.dashboards.length,
+        dashboard_count_bucket: bucketDashboardCount(data.dashboards.length),
+      });
     } catch (e) {
       console.error("Failed to load dashboards:", e);
     } finally {
@@ -146,7 +152,12 @@ export default function DashboardsPage() {
     if (!authLoading && user) {
       migrateLocalStorage()
         .then((migratedId) => {
-          if (migratedId) router.push(`/dashboards/${migratedId}`);
+          if (migratedId) {
+            trackEvent("dashboard_open", {
+              source_surface: "local_storage_migration",
+            });
+            router.push(`/dashboards/${migratedId}`);
+          }
           else fetchDashboards();
         })
         .catch(() => fetchDashboards());
@@ -164,12 +175,14 @@ export default function DashboardsPage() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuId]);
 
-  async function handleCreate() {
+  async function handleCreate(sourceSurface: "dashboard_header_create" | "dashboard_empty_state_create" = "dashboard_header_create") {
     setCreating(true);
     try {
       const data = await apiPost<{ id: string; name: string }>("/dashboards", {
         name: "New Dashboard",
       });
+      trackEvent("dashboard_create", { source_surface: sourceSurface });
+      trackWorkspaceEngaged("dashboard_create");
       router.push(`/dashboards/${data.id}`);
     } catch (e) {
       console.error("Failed to create dashboard:", e);
@@ -178,11 +191,14 @@ export default function DashboardsPage() {
     }
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(id: string, widgetCount: number) {
     setMenuId(null);
     if (!confirm("Delete this dashboard? This cannot be undone.")) return;
     try {
       await apiDelete(`/dashboards/${id}`);
+      trackEvent("dashboard_delete", {
+        widget_count_bucket: bucketWidgetCount(widgetCount),
+      });
       setDashboards((prev) => prev.filter((d) => d.id !== id));
     } catch (e) {
       console.error("Failed to delete:", e);
@@ -199,6 +215,7 @@ export default function DashboardsPage() {
     if (renameValue.trim()) {
       try {
         await apiPatch(`/dashboards/${id}`, { name: renameValue.trim() });
+        trackEvent("dashboard_rename");
         setDashboards((prev) =>
           prev.map((d) => (d.id === id ? { ...d, name: renameValue.trim() } : d)),
         );
@@ -245,7 +262,10 @@ export default function DashboardsPage() {
         <div className="flex items-center gap-2.5">
           <span className="hidden sm:block text-[12px] text-white/20">{user?.displayName || user?.email}</span>
           <button
-            onClick={() => router.push("/dashboards/settings")}
+            onClick={() => {
+              trackEvent("settings_open", { source_surface: "dashboard_header_settings" });
+              router.push("/dashboards/settings");
+            }}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.06] bg-transparent text-white/25 transition-all duration-200 hover:border-white/[0.12] hover:bg-white/[0.03] hover:text-white/50 cursor-pointer"
             title="Settings"
           >
@@ -275,7 +295,7 @@ export default function DashboardsPage() {
             </div>
             <button
               className="group flex items-center gap-2 rounded-[12px] bg-[#E1CA96] px-5 py-2.5 text-[13px] font-semibold text-[#111] shadow-[0_0_0_1px_rgba(225,202,150,0.2),0_1px_3px_rgba(0,0,0,0.3),0_0_20px_rgba(225,202,150,0.06)] transition-all duration-200 hover:brightness-[1.04] hover:shadow-[0_0_0_1px_rgba(225,202,150,0.3),0_4px_12px_rgba(0,0,0,0.35),0_0_32px_rgba(225,202,150,0.1)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              onClick={handleCreate}
+              onClick={() => void handleCreate("dashboard_header_create")}
               disabled={creating}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="transition-transform duration-200 group-hover:rotate-90">
@@ -305,7 +325,7 @@ export default function DashboardsPage() {
               </p>
               <button
                 className="flex items-center gap-2 rounded-xl bg-white/[0.05] px-6 py-3 text-[13px] font-medium text-white/40 ring-1 ring-white/[0.06] transition-all duration-200 hover:bg-white/[0.08] hover:text-white/60 hover:ring-white/[0.1] cursor-pointer"
-                onClick={handleCreate}
+                onClick={() => void handleCreate("dashboard_empty_state_create")}
                 disabled={creating}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -329,7 +349,13 @@ export default function DashboardsPage() {
                   key={d.id}
                   className="group relative flex flex-col rounded-2xl border border-white/[0.05] transition-all duration-300 cursor-pointer hover:border-white/[0.1] hover:shadow-[0_12px_48px_-8px_rgba(0,0,0,0.4),0_0_0_1px_rgba(225,202,150,0.04)]"
                   style={{ backgroundColor: "rgba(var(--surface-rgb), 0.72)" }}
-                  onClick={() => router.push(`/dashboards/${d.id}`)}
+                  onClick={() => {
+                    trackEvent("dashboard_open", {
+                      source_surface: "dashboard_card",
+                      widget_count_bucket: bucketWidgetCount(d.widgetCount),
+                    });
+                    router.push(`/dashboards/${d.id}`);
+                  }}
                 >
                   {/* Preview — overflows into info area via gradient */}
                   <div className="relative h-[130px]">
@@ -426,7 +452,7 @@ export default function DashboardsPage() {
                           className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[12px] text-red-400/50 bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-red-500/[0.06] hover:text-red-400"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleDelete(d.id);
+                            handleDelete(d.id, d.widgetCount);
                           }}
                         >
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

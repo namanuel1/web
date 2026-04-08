@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { trackEvent } from "@/lib/analytics/client";
 
 export type PromptAttachment = {
   id: string;
@@ -250,6 +251,18 @@ export default function PromptBar({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const hasSelectedContext = Boolean(editingWidgetId || selectedElementLabel);
+
+  const openCommandBar = useCallback((sourceSurface: "prompt_pill" | "keyboard_shortcut") => {
+    if (!open) {
+      trackEvent("prompt_bar_open", {
+        source_surface: sourceSurface,
+        selected_context: hasSelectedContext,
+      });
+    }
+    setOpen(true);
+    setTimeout(() => inputRef.current?.focus(), 60);
+  }, [hasSelectedContext, open]);
 
   // Auto-expand when thinking starts, collapse when done
   useEffect(() => {
@@ -282,8 +295,7 @@ export default function PromptBar({
     const fn = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        setOpen(true);
-        setTimeout(() => inputRef.current?.focus(), 60);
+        openCommandBar("keyboard_shortcut");
       }
       if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion) {
         if (expanded) { setExpanded(false); }
@@ -292,7 +304,7 @@ export default function PromptBar({
     };
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
-  }, [clarificationQuestion, editingWidgetId, expanded]);
+  }, [clarificationQuestion, editingWidgetId, expanded, openCommandBar]);
 
   // Click outside
   useEffect(() => {
@@ -372,7 +384,7 @@ export default function PromptBar({
   if (!open) {
     return (
       <div className="cmd">
-        <button className="cmd-pill" onClick={() => { setOpen(true); setTimeout(() => inputRef.current?.focus(), 60); }}>
+        <button className="cmd-pill" onClick={() => openCommandBar("prompt_pill")}>
           <svg className="cmd-pill-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>

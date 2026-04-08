@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { getClientAuth } from "@/lib/firebase";
+import { rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
+import { inferPlanTier } from "@/lib/analytics/events";
 import { useAuthStore } from "@/store/auth-store";
 import { redirectToCheckout } from "@/lib/checkout";
 
@@ -63,8 +65,18 @@ function PlanCard({
   const [loading, setLoading] = useState(false);
   const user = useAuthStore((s) => s.user);
   const router = useRouter();
+  const planTier = inferPlanTier(lookupKey);
 
   const handleCheckout = async () => {
+    trackEvent("cta_click", {
+      cta_name: "pricing_start_trial",
+      source_surface: featured ? "pricing_card_featured" : "pricing_card",
+      destination: user ? "stripe_checkout" : "/register",
+      logged_in: Boolean(user),
+      plan_key: lookupKey,
+      plan_tier: planTier,
+    });
+
     if (!user) {
       router.push(`/register?plan=${lookupKey}`);
       return;
@@ -81,6 +93,12 @@ function PlanCard({
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) throw new Error("Unauthorized. Please log in.");
 
+      rememberCheckoutOrigin("pricing_landing");
+      trackEvent("checkout_start", {
+        checkout_origin: "pricing_landing",
+        plan_key: lookupKey,
+        plan_tier: planTier,
+      });
       const url = await redirectToCheckout(idToken, lookupKey);
       window.location.href = url;
     } catch (error) {

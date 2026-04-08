@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 
 const staticText = "AI that works the way you ";
 const rotatingPhrases = [
@@ -17,7 +18,7 @@ export function Hero() {
   const [phraseIndex, setPhraseIndex] = useState(0);
   const [isTyping, setIsTyping] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [staticComplete, setStaticComplete] = useState(false);
+  const staticComplete = displayedStatic.length >= staticText.length;
 
   useEffect(() => {
     let timeout: NodeJS.Timeout;
@@ -27,8 +28,6 @@ export function Hero() {
         timeout = setTimeout(() => {
           setDisplayedStatic(staticText.slice(0, displayedStatic.length + 1));
         }, 50);
-      } else {
-        setStaticComplete(true);
       }
       return () => clearTimeout(timeout);
     }
@@ -52,9 +51,11 @@ export function Hero() {
           setDisplayedPhrase(displayedPhrase.slice(0, -1));
         }, 30);
       } else {
-        setIsDeleting(false);
-        setIsTyping(true);
-        setPhraseIndex((prev) => (prev + 1) % rotatingPhrases.length);
+        timeout = setTimeout(() => {
+          setIsDeleting(false);
+          setIsTyping(true);
+          setPhraseIndex((prev) => (prev + 1) % rotatingPhrases.length);
+        }, 0);
       }
     }
 
@@ -102,6 +103,14 @@ export function Hero() {
           <div className="flex flex-col items-center gap-3.5 sm:flex-row sm:justify-center">
             <Link
               href="/register"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "hero_get_started",
+                  source_surface: "landing_hero",
+                  destination: "/register",
+                  logged_in: false,
+                });
+              }}
               className="group inline-flex h-12 items-center gap-2 rounded-full bg-[#E1CA96] px-7 text-[15px] font-semibold text-[#111] shadow-[0_0_0_1px_rgba(225,202,150,0.3),0_1px_3px_rgba(0,0,0,0.3),0_0_32px_rgba(225,202,150,0.08)] transition-all duration-300 hover:bg-[#d6bf88] hover:shadow-[0_0_0_1px_rgba(225,202,150,0.4),0_2px_6px_rgba(0,0,0,0.35),0_0_48px_rgba(225,202,150,0.12)] hover:-translate-y-px"
             >
               Get Started
@@ -109,6 +118,14 @@ export function Hero() {
             </Link>
             <a
               href="#features"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "hero_see_how_it_works",
+                  source_surface: "landing_hero",
+                  destination: "#features",
+                  logged_in: false,
+                });
+              }}
               className="inline-flex h-12 items-center rounded-full border border-white/[0.08] px-7 text-[15px] font-medium text-white/45 transition-all duration-300 hover:border-white/[0.15] hover:text-white/65"
             >
               See how it works

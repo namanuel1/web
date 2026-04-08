@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { clearCheckoutOrigin, rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
+import { inferPlanTier } from "@/lib/analytics/events";
 import { useAuthStore } from "@/store/auth-store";
 import { useSubscription, type UserSubscription } from "@/lib/subscription";
 import { getClientAuth } from "@/lib/firebase";
@@ -50,12 +52,28 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
   async function handleSubscribe(lookupKey: string) {
     setLoading(lookupKey);
     try {
+      const planTier = inferPlanTier(lookupKey);
+      trackEvent("cta_click", {
+        cta_name: "settings_subscribe",
+        source_surface: "settings_plan_picker",
+        destination: "stripe_checkout",
+        logged_in: true,
+        plan_key: lookupKey,
+        plan_tier: planTier,
+      });
       const auth = getClientAuth();
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) throw new Error("Please log in again.");
+      rememberCheckoutOrigin("settings");
+      trackEvent("checkout_start", {
+        checkout_origin: "settings",
+        plan_key: lookupKey,
+        plan_tier: planTier,
+      });
       const url = await redirectToCheckout(idToken, lookupKey);
       window.location.href = url;
     } catch (error) {
+      clearCheckoutOrigin();
       alert(error instanceof Error ? error.message : "Something went wrong");
       setLoading(null);
     }
@@ -123,6 +141,12 @@ function BillingSection({ subscription }: { subscription: UserSubscription | nul
   async function openBillingPortal() {
     setLoading(true);
     try {
+      trackEvent("cta_click", {
+        cta_name: "settings_manage_billing",
+        source_surface: "settings_billing",
+        destination: "billing_portal",
+        logged_in: true,
+      });
       const auth = getClientAuth();
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) throw new Error("Please log in again.");
@@ -143,6 +167,9 @@ function BillingSection({ subscription }: { subscription: UserSubscription | nul
 
       const data = await res.json();
       if (data.success && data.url) {
+        trackEvent("billing_portal_open", {
+          subscription_status: subscription?.subscriptionStatus || "none",
+        });
         window.location.href = data.url;
       }
     } catch (error) {
@@ -352,7 +379,11 @@ export default function SettingsPage() {
             <BillingSection subscription={subscription} />
             <AccountSection
               user={{ email: user?.email || null, displayName: user?.displayName || null }}
-              onLogout={async () => { await logout(); router.push("/"); }}
+              onLogout={async () => {
+                trackEvent("logout", { source_surface: "settings_page" });
+                await logout();
+                router.push("/");
+              }}
             />
           </div>
         </div>

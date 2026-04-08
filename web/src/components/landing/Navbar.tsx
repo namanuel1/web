@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/client";
 
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
@@ -64,12 +65,28 @@ export function Navbar() {
           <div className="hidden md:flex items-center gap-2">
             <Link
               href="/login"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "navbar_sign_in",
+                  source_surface: "landing_navbar",
+                  destination: "/login",
+                  logged_in: false,
+                });
+              }}
               className="rounded-full px-5 py-2 text-[13px] font-medium text-white/45 transition-all duration-200 hover:text-white/75"
             >
               Sign in
             </Link>
             <Link
               href="/register"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "navbar_get_started",
+                  source_surface: "landing_navbar",
+                  destination: "/register",
+                  logged_in: false,
+                });
+              }}
               className="rounded-full bg-[#E1CA96] px-5 py-2 text-[13px] font-semibold text-[#111] transition-all duration-200 hover:bg-[#d6bf88]"
             >
               Get started
@@ -120,12 +137,28 @@ export function Navbar() {
           <div className="flex flex-col gap-2.5 border-t border-white/[0.04] pt-4">
             <Link
               href="/login"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "navbar_sign_in",
+                  source_surface: "landing_navbar_mobile",
+                  destination: "/login",
+                  logged_in: false,
+                });
+              }}
               className="rounded-xl border border-white/[0.08] py-2.5 text-center text-[15px] font-medium text-white/50"
             >
               Sign in
             </Link>
             <Link
               href="/register"
+              onClick={() => {
+                trackEvent("cta_click", {
+                  cta_name: "navbar_get_started",
+                  source_surface: "landing_navbar_mobile",
+                  destination: "/register",
+                  logged_in: false,
+                });
+              }}
               className="rounded-xl bg-[#E1CA96] py-2.5 text-center text-[15px] font-semibold text-[#111]"
             >
               Get started

@@ -3,6 +3,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
+import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
+import { inferLayoutAction } from "@/lib/analytics/events";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
 import { buildDashboardContext } from "@/lib/dashboard-context";
 import type { SavedWidget } from "@/lib/saved-widgets";
@@ -157,6 +159,11 @@ function findOpenWidgetPlacement(
 }
 
 type GenerationMessage = { role: "user" | "assistant"; content: string };
+type GenerationAnalyticsContext = {
+  hasAttachments: boolean;
+  selectedContext: boolean;
+  editingMode: "create" | "edit_widget" | "clarification";
+};
 type AiResolutionResponse =
   | { action: "create_new" }
   | { action: "ask_click"; reason: string }
@@ -553,6 +560,13 @@ export default function Dashboard({
   }, [endInkStroke]);
 
   const del = useCallback((id: string) => {
+    const widget = wRef.current.find((item) => item.id === id);
+    if (widget) {
+      trackEvent("widget_delete", {
+        widget_type: widget.type || "html",
+        delete_surface: "toolbar",
+      });
+    }
     setWidgets(p => p.filter(w => w.id !== id));
     setWidgetState((prev) => {
       const next = { ...prev };
@@ -611,6 +625,8 @@ export default function Dashboard({
     setSelId(id);
     setEditId(null);
     setTextFocusId(id);
+    trackEvent("text_annotation_create");
+    trackWorkspaceEngaged("text_annotation_create");
   }, []);
 
   const runTextEdit = useCallback(async (targetId: string, prompt: string) => {
@@ -648,6 +664,7 @@ export default function Dashboard({
       )));
       setSelId(targetId);
       setTextFocusId(null);
+      trackEvent("text_annotation_edit");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Text edit failed");
       setHasFailureState(true);
@@ -752,6 +769,9 @@ export default function Dashboard({
     setTextFocusId(null);
     setError(null);
     setHasFailureState(false);
+    trackEvent("text_annotation_layout_change", {
+      layout_action: inferLayoutAction(prompt),
+    });
   }, []);
 
   // Auto-fix: send the error + broken code to AI, get a fixed version
@@ -804,11 +824,19 @@ export default function Dashboard({
               code: evt.code || w.code,
               type: evt.widgetType || w.type,
             } : w));
+            trackEvent("widget_autofix", {
+              result_status: "success",
+              widget_type: widget.type || "html",
+            });
           }
         }
       }
     } catch (e) {
       console.error("Auto-fix failed:", e);
+      trackEvent("widget_autofix", {
+        result_status: "failure",
+        widget_type: widget.type || "html",
+      });
     } finally {
       setFixingWidgets(prev => { const s = new Set(prev); s.delete(widgetId); return s; });
     }
@@ -818,6 +846,11 @@ export default function Dashboard({
     prompt: string,
     messages?: GenerationMessage[],
     targetWidgetId: string | null = editId,
+    analyticsContext: GenerationAnalyticsContext = {
+      hasAttachments: false,
+      selectedContext: Boolean(selId),
+      editingMode: editId ? "edit_widget" : "create",
+    },
   ) => {
     setLoading(true);
     setError(null);
@@ -868,6 +901,10 @@ export default function Dashboard({
           } else if (evt.type === "ask_user") {
             const question = typeof evt.question === "string" ? evt.question : "Can you clarify your request?";
             const contextText = typeof evt.context === "string" ? evt.context : null;
+            trackEvent("prompt_clarification_requested", {
+              editing_mode: analyticsContext.editingMode,
+              selected_context: analyticsContext.selectedContext,
+            });
             setClarification({
               question,
               context: contextText,
@@ -908,6 +945,10 @@ export default function Dashboard({
                 createdAt: new Date().toISOString(),
               };
               setEditId(null);
+              trackEvent("widget_edit", {
+                widget_type: wType,
+              });
+              trackWorkspaceEngaged("widget_edit");
             } else {
               const r = ref.current?.getBoundingClientRect();
               const cp = pRef.current, cz = zRef.current;
@@ -945,6 +986,11 @@ export default function Dashboard({
                 reusableConfigIds: [],
                 createdAt: new Date().toISOString(),
               };
+              trackEvent("widget_create", {
+                widget_type: wType,
+                has_attachments: analyticsContext.hasAttachments,
+              });
+              trackWorkspaceEngaged("widget_create");
             }
 
             if (activity) {
@@ -958,13 +1004,25 @@ export default function Dashboard({
     } finally {
       setLoading(false);
     }
-  }, [dashboardId, editId, recordActivity]);
+  }, [dashboardId, editId, recordActivity, selId]);
 
   const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
     setThinking("");
     if (attachments.length > 0) {
       setThinking(`Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"}.\n`);
     }
+    const analyticsContext: GenerationAnalyticsContext = {
+      hasAttachments: attachments.length > 0,
+      selectedContext: Boolean(selId),
+      editingMode: editId ? "edit_widget" : "create",
+    };
+    trackEvent("prompt_submit", {
+      has_attachments: attachments.length > 0,
+      attachment_count: attachments.length,
+      selected_context: analyticsContext.selectedContext,
+      editing_mode: analyticsContext.editingMode,
+    });
+    trackWorkspaceEngaged("prompt_submit");
     const dashboardContext = buildDashboardContext(wRef.current, null, prompt);
     let resolution: ResolutionResult;
 
@@ -1029,6 +1087,7 @@ export default function Dashboard({
           ? [{ role: "user", content: buildUserMessage(prompt, attachments) }]
           : undefined,
         resolution.target.id,
+        { ...analyticsContext, editingMode: "edit_widget", selectedContext: true },
       );
       return;
     }
@@ -1039,11 +1098,16 @@ export default function Dashboard({
         ? [{ role: "user", content: buildUserMessage(prompt, attachments) }]
         : undefined,
       null,
+      analyticsContext,
     );
-  }, [runGeneration, runTextEdit, runTextLayoutEdit, selId]);
+  }, [editId, runGeneration, runTextEdit, runTextLayoutEdit, selId]);
 
   const submitClarification = useCallback((answer: string, attachments: PromptAttachment[]) => {
     if (!clarification) return;
+    trackEvent("prompt_clarification_submit", {
+      has_attachments: attachments.length > 0,
+      attachment_count: attachments.length,
+    });
     setThinking((prev) => {
       let next = appendThinkingLine(prev, `Your answer: ${answer}`);
       if (attachments.length > 0) {
@@ -1060,7 +1124,11 @@ export default function Dashboard({
       { role: "user" as const, content: buildUserMessage(answer, attachments) },
     ];
     setClarification(null);
-    void runGeneration(answer, resumedMessages, clarification.widgetId);
+    void runGeneration(answer, resumedMessages, clarification.widgetId, {
+      hasAttachments: attachments.length > 0,
+      selectedContext: Boolean(clarification.widgetId),
+      editingMode: "clarification",
+    });
   }, [clarification, runGeneration]);
 
   const saveWidgetForLater = useCallback(async (widgetId: string) => {
@@ -1109,6 +1177,10 @@ export default function Dashboard({
             : item
         )));
       }
+      trackEvent("widget_template_save", {
+        widget_type: widget.type || "react",
+        was_already_saved: Boolean(existingId),
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save widget");
     } finally {
@@ -1149,6 +1221,10 @@ export default function Dashboard({
     }));
     setSelId(id);
     setSavedWidgetsOpen(false);
+    trackEvent("widget_template_insert", {
+      widget_type: savedWidget.type || "react",
+    });
+    trackWorkspaceEngaged("template_insert");
   }, []);
 
   const deleteSavedWidget = useCallback(async (savedWidgetId: string) => {
@@ -1350,6 +1426,12 @@ export default function Dashboard({
           className={`ink-btn ${inkTool === "select" ? "ink-btn-active" : ""}`}
           onClick={() => {
             endInkStroke();
+            if (inkTool !== "select") {
+              trackEvent("canvas_tool_change", {
+                tool_name: "select",
+                previous_tool_name: inkTool,
+              });
+            }
             setInkTool("select");
           }}
           title="Selection mode"
@@ -1362,6 +1444,12 @@ export default function Dashboard({
         <button
           className={`ink-btn ${inkTool === "pen" ? "ink-btn-active" : ""}`}
           onClick={() => {
+            if (inkTool !== "pen") {
+              trackEvent("canvas_tool_change", {
+                tool_name: "pen",
+                previous_tool_name: inkTool,
+              });
+            }
             setInkTool("pen");
             setSelId(null);
             setEditId(null);
@@ -1379,6 +1467,11 @@ export default function Dashboard({
           className="ink-btn"
           onClick={() => {
             endInkStroke();
+            if (canvasInk.length > 0) {
+              trackEvent("canvas_drawing_clear", {
+                stroke_count: canvasInk.length,
+              });
+            }
             setCanvasInk([]);
           }}
           title="Clear drawing"
@@ -1414,6 +1507,9 @@ export default function Dashboard({
             endInkStroke();
             setInkTool("select");
             setSavedWidgetsOpen(true);
+            trackEvent("saved_widgets_open", {
+              saved_widget_count: savedWidgets.length,
+            });
           }}
           title="Saved widgets"
           aria-label="Saved widgets"

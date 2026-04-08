@@ -3,10 +3,15 @@
 import { useEffect } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { getClientAuth } from "@/lib/firebase";
+import { identifyUser, clearUser } from "@/lib/analytics/client";
+import { getAuthProviderLabel } from "@/lib/analytics/events";
+import { useSubscription } from "@/lib/subscription";
 import { useAuthStore } from "@/store/auth-store";
 
 export default function AuthProvider({ children }: { children: React.ReactNode }) {
   const setUser = useAuthStore((s) => s._setUser);
+  const user = useAuthStore((s) => s.user);
+  const { subscription } = useSubscription(user?.uid || null);
 
   useEffect(() => {
     const auth = getClientAuth();
@@ -36,6 +41,22 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     });
     return unsubscribe;
   }, [setUser]);
+
+  useEffect(() => {
+    if (!user) {
+      clearUser();
+      return;
+    }
+
+    identifyUser(user.uid, {
+      auth_provider: getAuthProviderLabel(
+        user.providerData.map((provider) => provider.providerId),
+      ),
+      email_verified: user.emailVerified,
+      subscription_status: subscription?.subscriptionStatus ?? "none",
+      has_used_trial: subscription?.hasUsedTrial ?? false,
+    });
+  }, [subscription?.hasUsedTrial, subscription?.subscriptionStatus, user]);
 
   return <>{children}</>;
 }
