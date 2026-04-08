@@ -1,10 +1,10 @@
 import { Router } from "express";
 import Anthropic from "@anthropic-ai/sdk";
+import { getAnthropicClient } from "../lib/anthropic.js";
 import type { DashboardContextPayload } from "../lib/agent/dashboardContext.js";
 import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.js";
 
 const router = Router();
-const client = new Anthropic();
 const MODEL = process.env.INTENT_RESOLVER_MODEL || "claude-4-5-haiku-latest";
 
 type ResolveAction =
@@ -34,6 +34,23 @@ function extractTextContent(response: Anthropic.Messages.Message): string {
 function stripCodeFence(text: string): string {
   const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return fenced ? fenced[1].trim() : text;
+}
+
+function formatElementCandidates(context: DashboardContextPayload): string {
+  if (context.items.length === 0) {
+    return "No existing elements.";
+  }
+
+  return context.items.map((item) => [
+    `[${item.id}]`,
+    item.kind,
+    item.widgetType || "unknown",
+    `region=${item.region}`,
+    item.title ? `title="${item.title}"` : null,
+    item.description ? `description="${item.description}"` : null,
+    item.textRole ? `textRole=${item.textRole}` : null,
+    item.textContent ? `text="${item.textContent}"` : null,
+  ].filter(Boolean).join(" ")).join("\n");
 }
 
 function normalizeResponse(
@@ -121,20 +138,11 @@ router.post("/", async (req, res) => {
   }
 
   try {
-    const availableElements = dashboardContext.items.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      widgetType: item.widgetType,
-      title: item.title,
-      description: item.description,
-      region: item.region,
-      textRole: item.textRole ?? null,
-      textContent: item.textContent ?? null,
-    }));
+    const client = getAnthropicClient();
 
     const response = await client.messages.create({
       model: MODEL,
-      max_tokens: 400,
+      max_tokens: 250,
       system:
         "You are an intent resolver for a dashboard canvas builder.\n" +
         "Your only job is to decide what the user wants to do with the current dashboard context.\n" +
@@ -162,8 +170,8 @@ router.post("/", async (req, res) => {
           content:
             `User request:\n${prompt}\n\n` +
             `Selected element hint: ${typeof selectedId === "string" && selectedId.trim() ? selectedId.trim() : "none"}\n\n` +
-            "Available elements as JSON:\n" +
-            JSON.stringify(availableElements, null, 2),
+            "Candidate elements:\n" +
+            formatElementCandidates(dashboardContext),
         },
       ],
     });

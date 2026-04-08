@@ -4,8 +4,11 @@
 
 :root {
   --black: #161C16;
+  --black-rgb: 22 28 22;
   --surface: #2B362B;
+  --surface-rgb: 43 54 43;
   --surface-hover: #334033;
+  --surface-hover-rgb: 51 64 51;
   --white: #ffffff;
   --white-dim: #ACA885;
   --white-muted: #626C66;
@@ -113,6 +116,20 @@ html:has(.canvas) body {
   top: 0;
   left: 0;
   will-change: transform;
+}
+
+.canvas-ink-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.canvas-ink-layer-active {
+  pointer-events: auto;
 }
 
 /* ═══════════════════════════════════════
@@ -1010,181 +1027,73 @@ html:has(.canvas) body {
   color: var(--accent);
 }
 
-/* ═══════════════════════════════════════
-   RIGHT TOOLBOX
-   ═══════════════════════════════════════ */
-
-.toolbox {
+.ink-controls {
   position: fixed;
-  top: 24px;
   right: 24px;
+  top: 24px;
   z-index: 10000;
-}
-
-.toolbox-trigger {
-  width: 42px;
-  height: 42px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(225, 202, 150, .1);
-  border-radius: 12px;
-  background: rgba(18, 23, 18, .74);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: rgba(225, 202, 150, .92);
-  cursor: pointer;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, .14);
-  transition:
-    transform .18s var(--ease),
-    border-color .18s var(--ease),
-    box-shadow .18s var(--ease),
-    color .18s var(--ease),
-    background .18s var(--ease);
-}
-.toolbox-trigger:hover,
-.toolbox-trigger-open {
-  transform: translateY(-1px);
-  border-color: rgba(225, 202, 150, .18);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, .16);
-  color: var(--accent);
-}
-.toolbox-trigger:active {
-  transform: translateY(0) scale(.98);
-}
-
-.toolbox-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: min(320px, calc(100vw - 32px));
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  padding: 10px;
-  border: 1px solid rgba(225, 202, 150, .1);
-  border-radius: 16px;
-  background: rgba(18, 23, 18, .96);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, .28);
+  padding: 7px;
+  background: rgba(22, 28, 22, .82);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid rgba(225, 202, 150, .08);
+  border-radius: 14px;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, .32),
+    inset 0 .5px 0 rgba(225, 202, 150, .05);
 }
 
-.toolbox-menu-item {
-  width: 100%;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid rgba(225, 202, 150, .06);
-  border-radius: 12px;
-  background: rgba(43, 54, 43, .28);
-  color: var(--white-dim);
-  cursor: pointer;
-  text-align: left;
-  transition:
-    border-color .16s var(--ease),
-    background .16s var(--ease),
-    color .16s var(--ease),
-    transform .16s var(--ease);
-}
-.toolbox-menu-item:hover {
-  border-color: rgba(225, 202, 150, .14);
-  background: rgba(43, 54, 43, .42);
-  color: var(--white);
-  transform: translateY(-1px);
-}
-
-.toolbox-menu-icon {
-  width: 30px;
-  height: 30px;
+.ink-btn {
+  width: 34px;
+  height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border: 1px solid rgba(225, 202, 150, .08);
   border-radius: 10px;
+  background: rgba(43, 54, 43, .32);
+  color: var(--white-muted);
+  cursor: pointer;
+  transition:
+    transform .12s var(--ease),
+    border-color .12s var(--ease),
+    background .12s var(--ease),
+    color .12s var(--ease);
+}
+.ink-btn:hover:not(:disabled) {
+  border-color: rgba(225, 202, 150, .18);
   background: rgba(225, 202, 150, .08);
   color: var(--accent);
-  flex-shrink: 0;
 }
-
-.toolbox-menu-copy {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.ink-btn:active:not(:disabled) {
+  transform: scale(.94);
 }
-
-.toolbox-menu-title {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -.01em;
+.ink-btn:disabled {
+  opacity: .38;
+  cursor: default;
 }
-
-.toolbox-menu-desc {
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--white-muted);
-}
-
-.toolbox-text-button {
-  position: relative;
-  width: 42px;
-  height: 42px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(225, 202, 150, .1);
-  border-radius: 12px;
-  background: rgba(18, 23, 18, .74);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: rgba(225, 202, 150, .92);
-  cursor: pointer;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, .14);
-  transition:
-    transform .18s var(--ease),
-    border-color .18s var(--ease),
-    box-shadow .18s var(--ease),
-    color .18s var(--ease);
-}
-.toolbox-text-button:hover {
-  transform: translateY(-1px);
-  border-color: rgba(225, 202, 150, .18);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, .16);
+.ink-btn-active {
+  border-color: rgba(225, 202, 150, .24);
+  background: rgba(225, 202, 150, .12);
   color: var(--accent);
-}
-.toolbox-text-button:active {
-  transform: translateY(0) scale(.98);
+  box-shadow: inset 0 0 0 1px rgba(225, 202, 150, .04);
 }
 
-.toolbox-text-icon {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.ink-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(225, 202, 150, .12);
 }
 
-.toolbox-text-hint {
-  position: absolute;
-  right: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 6px 9px;
-  border: 1px solid rgba(225, 202, 150, .12);
-  border-radius: 9px;
-  background: rgba(18, 23, 18, .94);
+.ink-status {
+  padding: 0 8px 0 4px;
   color: var(--white-dim);
   font-size: 11px;
-  line-height: 1;
+  font-weight: 600;
   white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .16s var(--ease);
-}
-.toolbox-text-button:hover .toolbox-text-hint {
-  opacity: 1;
-  transition-delay: .45s;
 }
 
 .saved-widgets-modal {
@@ -1203,7 +1112,7 @@ html:has(.canvas) body {
 
 .saved-widgets-panel {
   position: absolute;
-  top: 24px;
+  top: 82px;
   right: 24px;
   width: min(420px, calc(100vw - 32px));
   max-height: min(70vh, 720px);
@@ -1343,22 +1252,14 @@ html:has(.canvas) body {
 }
 
 @media (max-width: 900px) {
-  .toolbox {
-    top: auto;
+  .ink-controls {
     right: 16px;
-    bottom: 84px;
-  }
-
-  .toolbox-menu {
-    right: 0;
-    top: auto;
-    bottom: calc(100% + 10px);
+    top: 16px;
   }
 
   .saved-widgets-panel {
-    top: auto;
+    top: 74px;
     right: 16px;
-    bottom: 140px;
     max-height: min(58vh, 640px);
   }
 }

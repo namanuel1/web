@@ -38,10 +38,22 @@ type Ix =
   | { t: "drag"; id: string; sx: number; sy: number; wx: number; wy: number }
   | { t: "resize"; id: string; sx: number; sy: number; ww: number; wh: number };
 
+type InkTool = "select" | "pen";
+
+type InkPoint = { x: number; y: number };
+
+type CanvasInkStroke = {
+  id: string;
+  color: string;
+  width: number;
+  points: InkPoint[];
+};
+
 interface DashboardProps {
   dashboardId: string;
   initialWidgets: WidgetData[];
   initialWidgetState?: Record<string, Record<string, unknown>>;
+  initialCanvasInk?: CanvasInkStroke[];
   initialMemory?: DashboardMemory;
 }
 
@@ -92,6 +104,10 @@ function isEditingTarget(target: HTMLElement) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
+}
+
+function distanceBetweenPoints(a: InkPoint, b: InkPoint) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 function rectanglesOverlap(
@@ -178,9 +194,16 @@ function buildUserMessage(
   ].join("\n\n");
 }
 
-export default function Dashboard({ dashboardId, initialWidgets, initialWidgetState, initialMemory }: DashboardProps) {
+export default function Dashboard({
+  dashboardId,
+  initialWidgets,
+  initialWidgetState,
+  initialCanvasInk,
+  initialMemory,
+}: DashboardProps) {
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
+  const [canvasInk, setCanvasInk] = useState<CanvasInkStroke[]>(initialCanvasInk || []);
   const [memory, setMemory] = useState<DashboardMemory>(normalizeDashboardMemory(initialMemory || EMPTY_DASHBOARD_MEMORY));
   const [loading, setLoading] = useState(false);
   const [thinking, setThinking] = useState("");
@@ -203,14 +226,18 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   const [savedWidgetsLoading, setSavedWidgetsLoading] = useState(false);
   const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null);
   const [deletingSavedWidgetId, setDeletingSavedWidgetId] = useState<string | null>(null);
-  const [toolboxOpen, setToolboxOpen] = useState(false);
+  const [inkTool, setInkTool] = useState<InkTool>("select");
+  const [isDrawing, setIsDrawing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
+  const inkGesture = useRef<{ pointerId: number; strokeId: string } | null>(null);
   const raf = useRef(0);
 
   // Mirrors for stable callbacks
   const wRef = useRef(widgets);
   useEffect(() => { wRef.current = widgets; }, [widgets]);
+  const inkRef = useRef(canvasInk);
+  useEffect(() => { inkRef.current = canvasInk; }, [canvasInk]);
   const memoryRef = useRef(memory);
   useEffect(() => { memoryRef.current = memory; }, [memory]);
   const pRef = useRef(pan);
@@ -239,14 +266,6 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     void loadSavedWidgets();
   }, [loadSavedWidgets]);
 
-  useEffect(() => {
-    if (!toolboxOpen) return;
-
-    const onWindowPointerDown = () => setToolboxOpen(false);
-    window.addEventListener("pointerdown", onWindowPointerDown);
-    return () => window.removeEventListener("pointerdown", onWindowPointerDown);
-  }, [toolboxOpen]);
-
   // Save to API (debounced) + localStorage write-through cache
   const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const widgetsRef = useRef(widgets);
@@ -259,7 +278,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     if (pendingSave.current) clearTimeout(pendingSave.current);
     pendingSave.current = setTimeout(() => {
       pendingSave.current = null;
-      apiPut(`/dashboards/${dashboardId}`, { widgets }).catch((e) =>
+      apiPut(`/dashboards/${dashboardId}`, { widgets, canvasInk }).catch((e) =>
         console.error("Failed to save dashboard:", e),
       );
     }, 1500);
@@ -267,7 +286,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     return () => {
       if (pendingSave.current) clearTimeout(pendingSave.current);
     };
-  }, [widgets, dashboardId, mounted]);
+  }, [widgets, canvasInk, dashboardId, mounted]);
 
   // Flush pending save on unmount (navigating away from dashboard)
   useEffect(() => {
@@ -275,7 +294,7 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       if (pendingSave.current) {
         clearTimeout(pendingSave.current);
         pendingSave.current = null;
-        apiPut(`/dashboards/${dashboardId}`, { widgets: widgetsRef.current }).catch((e) =>
+        apiPut(`/dashboards/${dashboardId}`, { widgets: widgetsRef.current, canvasInk: inkRef.current }).catch((e) =>
           console.error("Failed to save on unmount:", e),
         );
       }
@@ -364,6 +383,38 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     return out.filter(g => { const k = `${g.axis}${g.pos}`; if (seen.has(k)) return false; seen.add(k); return true; });
   }
 
+  const getWorldPoint = useCallback((clientX: number, clientY: number): InkPoint | null => {
+    const bounds = ref.current?.getBoundingClientRect();
+    if (!bounds) return null;
+
+    const currentPan = pRef.current;
+    const currentZoom = zRef.current;
+    return {
+      x: (clientX - bounds.left - currentPan.x) / currentZoom,
+      y: (clientY - bounds.top - currentPan.y) / currentZoom,
+    };
+  }, []);
+
+  const appendInkPoint = useCallback((strokeId: string, point: InkPoint) => {
+    setCanvasInk((prev) => prev.map((stroke) => {
+      if (stroke.id !== strokeId) return stroke;
+      const lastPoint = stroke.points[stroke.points.length - 1];
+      if (lastPoint && distanceBetweenPoints(lastPoint, point) < 3) {
+        return stroke;
+      }
+      return { ...stroke, points: [...stroke.points, point] };
+    }));
+  }, []);
+
+  const endInkStroke = useCallback((pointerId?: number) => {
+    const activeStroke = inkGesture.current;
+    if (!activeStroke) return;
+    if (pointerId !== undefined && activeStroke.pointerId !== pointerId) return;
+
+    inkGesture.current = null;
+    setIsDrawing(false);
+  }, []);
+
   // --- Pointer handlers ---
 
   const down = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -371,7 +422,33 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
     const vp = ref.current!;
     const ws = wRef.current;
     const p = pRef.current;
-    const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".toolbox");
+    const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".ink-controls");
+
+    if (inkTool === "pen") {
+      if (e.button !== 0 && e.pointerType !== "pen") return;
+      if (isOverlay) return;
+
+      const point = getWorldPoint(e.clientX, e.clientY);
+      if (!point) return;
+
+      const strokeId = `ink_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      inkGesture.current = { pointerId: e.pointerId, strokeId };
+      setCanvasInk((prev) => [
+        ...prev,
+        {
+          id: strokeId,
+          color: "#E1CA96",
+          width: 2.5,
+          points: [point],
+        },
+      ]);
+      setIsDrawing(true);
+      setSelId(null);
+      blurActiveEditor();
+      vp.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
 
     if (!isEditingTarget(t)) {
       blurActiveEditor();
@@ -422,9 +499,19 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
       vp.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
-  }, []);
+  }, [getWorldPoint, inkTool]);
 
   const move = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const activeStroke = inkGesture.current;
+    if (activeStroke && activeStroke.pointerId === e.pointerId) {
+      const point = getWorldPoint(e.clientX, e.clientY);
+      if (!point) return;
+
+      appendInkPoint(activeStroke.strokeId, point);
+      e.preventDefault();
+      return;
+    }
+
     if (ix.current.t === "none") return;
     const cx = e.clientX, cy = e.clientY;
     if (raf.current) return;
@@ -449,15 +536,21 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         setWidgets(prev => prev.map(wg => wg.id === i.id ? { ...wg, layout: { ...wg.layout, w, h } } : wg));
       }
     });
-  }, []);
+  }, [appendInkPoint, getWorldPoint]);
 
-  const up = useCallback(() => {
+  const up = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
+    if (e) {
+      endInkStroke(e.pointerId);
+    } else {
+      endInkStroke();
+    }
+
     ix.current = { t: "none" };
     setActing(false);
     setDragId(null);
     setGuides([]);
     if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
-  }, []);
+  }, [endInkStroke]);
 
   const del = useCallback((id: string) => {
     setWidgets(p => p.filter(w => w.id !== id));
@@ -1078,7 +1171,9 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
   // Don't render until client-side hydration is complete
   if (!mounted) return <div className="canvas" />;
 
-  const cursor = space || ix.current.t === "pan"
+  const cursor = inkTool === "pen"
+    ? "crosshair"
+    : space || ix.current.t === "pan"
     ? (ix.current.t === "pan" ? "grabbing" : "grab")
     : ix.current.t === "drag" ? "grabbing"
     : ix.current.t === "resize" ? "se-resize"
@@ -1154,6 +1249,42 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         ))}
       </div>
 
+      <svg className="canvas-ink-layer">
+        {canvasInk.map((stroke) => {
+          const screenPoints = stroke.points.map((point) => ({
+            x: pan.x + point.x * zoom,
+            y: pan.y + point.y * zoom,
+          }));
+          const strokeWidth = Math.max(stroke.width * zoom, 1.2);
+
+          if (screenPoints.length === 1) {
+            return (
+              <circle
+                key={stroke.id}
+                cx={screenPoints[0].x}
+                cy={screenPoints[0].y}
+                r={strokeWidth / 2}
+                fill={stroke.color}
+                opacity={0.92}
+              />
+            );
+          }
+
+          return (
+            <polyline
+              key={stroke.id}
+              points={screenPoints.map((point) => `${point.x},${point.y}`).join(" ")}
+              fill="none"
+              stroke={stroke.color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.92}
+            />
+          );
+        })}
+      </svg>
+
       {/* Empty state */}
       {!widgets.length && !loading && (
         <div className="empty">
@@ -1214,64 +1345,88 @@ export default function Dashboard({ dashboardId, initialWidgets, initialWidgetSt
         </button>
       </div>
 
-      <div className="toolbox" onPointerDown={e => e.stopPropagation()}>
+      <div className="ink-controls" onPointerDown={(e) => e.stopPropagation()}>
         <button
-          className={`toolbox-trigger ${toolboxOpen ? "toolbox-trigger-open" : ""}`}
-          onClick={() => setToolboxOpen((current) => !current)}
-          title="Modelitt tools"
-          aria-label="Modelitt tools"
+          className={`ink-btn ${inkTool === "select" ? "ink-btn-active" : ""}`}
+          onClick={() => {
+            endInkStroke();
+            setInkTool("select");
+          }}
+          title="Selection mode"
+          aria-label="Selection mode"
         >
-          <span className="toolbox-text-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="4" y1="7" x2="20" y2="7" />
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <line x1="4" y1="17" x2="20" y2="17" />
-            </svg>
-          </span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M4 3l7.5 17 2.5-6.5L20.5 11z" />
+          </svg>
         </button>
-
-        {toolboxOpen && (
-          <div className="toolbox-menu">
-            <button
-              className="toolbox-menu-item"
-              onClick={() => {
-                createTextWidget();
-                setToolboxOpen(false);
-              }}
-            >
-              <span className="toolbox-menu-icon">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 6h16" />
-                  <path d="M12 6v12" />
-                  <path d="M8 18h8" />
-                </svg>
-              </span>
-              <span className="toolbox-menu-copy">
-                <span className="toolbox-menu-title">Text annotation</span>
-                <span className="toolbox-menu-desc">Add a new text note to the canvas.</span>
-              </span>
-            </button>
-            <button
-              className="toolbox-menu-item"
-              onClick={() => {
-                setSavedWidgetsOpen(true);
-                setToolboxOpen(false);
-              }}
-            >
-              <span className="toolbox-menu-icon">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                  <polyline points="17 21 17 13 7 13 7 21" />
-                  <polyline points="7 3 7 8 15 8" />
-                </svg>
-              </span>
-              <span className="toolbox-menu-copy">
-                <span className="toolbox-menu-title">Saved widgets</span>
-                <span className="toolbox-menu-desc">Browse reusable widgets you saved earlier.</span>
-              </span>
-            </button>
-          </div>
-        )}
+        <button
+          className={`ink-btn ${inkTool === "pen" ? "ink-btn-active" : ""}`}
+          onClick={() => {
+            setInkTool("pen");
+            setSelId(null);
+            setEditId(null);
+            blurActiveEditor();
+          }}
+          title="Pen mode"
+          aria-label="Pen mode"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
+        <button
+          className="ink-btn"
+          onClick={() => {
+            endInkStroke();
+            setCanvasInk([]);
+          }}
+          title="Clear drawing"
+          aria-label="Clear drawing"
+          disabled={canvasInk.length === 0}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 6h18" />
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+          </svg>
+        </button>
+        <div className="ink-divider" />
+        <button
+          className="ink-btn"
+          onClick={() => {
+            endInkStroke();
+            setInkTool("select");
+            createTextWidget();
+          }}
+          title="Text annotation"
+          aria-label="Text annotation"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 6h16" />
+            <path d="M12 6v12" />
+            <path d="M8 18h8" />
+          </svg>
+        </button>
+        <button
+          className="ink-btn"
+          onClick={() => {
+            endInkStroke();
+            setInkTool("select");
+            setSavedWidgetsOpen(true);
+          }}
+          title="Saved widgets"
+          aria-label="Saved widgets"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+            <polyline points="17 21 17 13 7 13 7 21" />
+            <polyline points="7 3 7 8 15 8" />
+          </svg>
+        </button>
+        <div className="ink-status">
+          {inkTool === "pen" ? (isDrawing ? "Drawing" : "Pen on") : "Select"}
+        </div>
       </div>
 
       {savedWidgetsOpen && (

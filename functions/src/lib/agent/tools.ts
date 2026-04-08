@@ -19,12 +19,23 @@ type SearchResultItem = {
   age: string | null;
 };
 
+const RECENCY_HINT_PATTERNS = [
+  /\b(latest|recent|new|today|current|now|202[0-9])\b/i,
+  /\b(news|docs|documentation|api|pricing|release|version|score|weather|stock)\b/i,
+];
+
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
 const FETCH_CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 256;
 
 type CacheEntry = {
   value: string;
   expiresAt: number;
+};
+
+type SearchExecution = {
+  executedQuery: string;
+  results: SearchResultItem[];
 };
 
 const searchCache = new Map<string, CacheEntry>();
@@ -73,6 +84,27 @@ function writeCache(
   value: string,
   ttlMs: number,
 ): string {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const now = Date.now();
+    for (const [existingKey, entry] of cache) {
+      if (now >= entry.expiresAt) {
+        cache.delete(existingKey);
+      }
+    }
+
+    const overflow = cache.size - MAX_CACHE_ENTRIES + 1;
+    if (overflow > 0) {
+      let evicted = 0;
+      for (const existingKey of cache.keys()) {
+        cache.delete(existingKey);
+        evicted += 1;
+        if (evicted >= overflow) {
+          break;
+        }
+      }
+    }
+  }
+
   cache.set(key, { value, expiresAt: Date.now() + ttlMs });
   return value;
 }
@@ -84,6 +116,14 @@ function buildSearchCacheKey(input: SearchInput): string {
     allowed_domains: input.allowed_domains ?? [],
     blocked_domains: input.blocked_domains ?? [],
   });
+}
+
+function dedupeStrings(values: string[]): string[] {
+  return Array.from(new Set(values.filter((value) => value.trim().length > 0)));
+}
+
+function looksLikeDocumentationQuery(query: string): boolean {
+  return /\b(api|sdk|docs?|documentation|reference|guide)\b/i.test(query);
 }
 
 function scoreSearchResult(
@@ -132,7 +172,37 @@ function buildFetchCacheKey(input: FetchInput, normalizedUrl: string): string {
   });
 }
 
+function buildSearchVariants(input: SearchInput): string[] {
+  const variants = [buildSearchQuery(input)];
+
+  if (!input.allowed_domains?.length) {
+    if (looksLikeDocumentationQuery(input.query)) {
+      variants.push(buildSearchQuery({
+        ...input,
+        query: `${input.query} official documentation`,
+      }));
+      variants.push(buildSearchQuery({
+        ...input,
+        query: `${input.query} API reference`,
+      }));
+    } else if (RECENCY_HINT_PATTERNS.some((pattern) => pattern.test(input.query))) {
+      variants.push(buildSearchQuery({
+        ...input,
+        query: `${input.query} official source`,
+      }));
+    } else {
+      variants.push(buildSearchQuery({
+        ...input,
+        query: `${input.query} official site`,
+      }));
+    }
+  }
+
+  return dedupeStrings(variants).slice(0, 2);
+}
+
 function buildSearchQuery(input: SearchInput): string {
+  const query = maybeAddRecencyHint(input.query);
   const allowed = input.allowed_domains?.map((domain) => `site:${domain}`) ?? [];
   const blocked = input.blocked_domains?.map((domain) => `-site:${domain}`) ?? [];
 
@@ -145,8 +215,183 @@ function buildSearchQuery(input: SearchInput): string {
   filters.push(...blocked);
 
   return filters.length > 0
-    ? `${input.query} ${filters.join(" ")}`
-    : input.query;
+    ? `${query} ${filters.join(" ")}`
+    : query;
+}
+
+function maybeAddRecencyHint(query: string): string {
+  const currentYear = new Date().getFullYear().toString();
+  if (query.includes(currentYear)) return query;
+  if (!RECENCY_HINT_PATTERNS.some((pattern) => pattern.test(query))) return query;
+  return `${query} ${currentYear}`;
+}
+
+function formatPublishedAge(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) {
+    return null;
+  }
+
+  const deltaHours = Math.max(0, Date.now() - timestamp) / (60 * 60 * 1000);
+  if (deltaHours < 1) return "today";
+  if (deltaHours < 24) return `${Math.floor(deltaHours)} hours ago`;
+
+  const deltaDays = Math.floor(deltaHours / 24);
+  if (deltaDays < 7) return `${deltaDays} days ago`;
+
+  const deltaWeeks = Math.floor(deltaDays / 7);
+  if (deltaWeeks < 5) return `${deltaWeeks} weeks ago`;
+
+  const deltaMonths = Math.floor(deltaDays / 30);
+  if (deltaMonths < 12) return `${deltaMonths} months ago`;
+
+  return `${Math.floor(deltaDays / 365)} years ago`;
+}
+
+function rankSearchResults(
+  results: SearchResultItem[],
+  input: SearchInput,
+): Array<SearchResultItem & { score: number }> {
+  return results
+    .map((result) => ({
+      ...result,
+      score: scoreSearchResult(result, input),
+    }))
+    .sort((a, b) => b.score - a.score);
+}
+
+function shouldTrySearchFallback(results: Array<SearchResultItem & { score: number }>): boolean {
+  if (results.length === 0) return true;
+  if (results[0].score < 24) return true;
+  return results.filter((result) => result.score >= 28).length === 0;
+}
+
+function formatSearchResults(
+  input: SearchInput,
+  executedQueries: string[],
+  results: Array<SearchResultItem & { score: number }>,
+): string {
+  const lines: string[] = [];
+  lines.push(`Web search results for query: "${input.query}"`);
+  if (executedQueries.length === 1 && executedQueries[0] !== input.query) {
+    lines.push(`Executed query: "${executedQueries[0]}"`);
+  }
+  if (executedQueries.length > 1) {
+    lines.push(`Queries tried: ${executedQueries.map((query) => `"${query}"`).join(" | ")}`);
+  }
+  if (input.allowed_domains?.length) {
+    lines.push(`Allowed domains: ${input.allowed_domains.join(", ")}`);
+  }
+  if (input.blocked_domains?.length) {
+    lines.push(`Blocked domains: ${input.blocked_domains.join(", ")}`);
+  }
+  lines.push("");
+
+  if (results.length === 0) {
+    lines.push("No results found.");
+    return lines.join("\n");
+  }
+
+  lines.push("Top results:");
+  results.forEach((result, index) => {
+    lines.push(`${index + 1}. ${result.title || "Untitled result"}`);
+    lines.push(`   URL: ${result.url}`);
+    if (result.domain) lines.push(`   Domain: ${result.domain}`);
+    if (result.snippet) lines.push(`   Snippet: ${truncate(result.snippet, 280)}`);
+  });
+  lines.push("");
+  lines.push("Sources:");
+  results.forEach((result) => {
+    lines.push(`- [${result.title || result.url}](${result.url})`);
+  });
+  lines.push("");
+  lines.push("Use fetch_url on promising results to verify the page or endpoint before building the widget.");
+  return lines.join("\n");
+}
+
+async function executeSearchRequest(
+  apiKey: string,
+  input: SearchInput,
+  executedQuery: string,
+  searchDepth: "basic" | "advanced",
+  context: ToolExecutionContext,
+): Promise<SearchExecution> {
+  const res = await withRetry(
+    () =>
+      fetchWithTimeout(
+        "https://api.tavily.com/search",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            query: executedQuery,
+            topic: "general",
+            search_depth: searchDepth,
+            max_results: clampCount(input.count, 5),
+            include_answer: false,
+            include_raw_content: false,
+            include_domains: input.allowed_domains,
+            exclude_domains: input.blocked_domains,
+          }),
+        },
+        12_000,
+        context.signal,
+      ),
+    {
+      label: `web_search_${searchDepth}`,
+      signal: context.signal,
+      onRetry: (attempt, error, delayMs) => {
+        context.send({
+          type: "retrying",
+          scope: "tool",
+          tool: "web_search",
+          attempt,
+          delayMs,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    },
+  );
+
+  if (!res.ok) {
+    throw new Error(`Search failed: ${res.status} ${res.statusText}`);
+  }
+
+  const data = await res.json();
+  const seen = new Set<string>();
+  const results = ((data.results || []) as Record<string, unknown>[])
+    .map((r: Record<string, unknown>) => {
+      const url = typeof r.url === "string" ? r.url : "";
+      if (!url || seen.has(url)) return null;
+      seen.add(url);
+      let hostname: string | null = null;
+      try {
+        hostname = new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        hostname = null;
+      }
+      return {
+        title: typeof r.title === "string" ? r.title : "",
+        url,
+        domain: hostname,
+        snippet: typeof r.content === "string" ? r.content : "",
+        age: formatPublishedAge(r.published_date ?? r.publishedDate),
+      } satisfies SearchResultItem;
+    })
+    .filter((result): result is SearchResultItem => Boolean(result));
+
+  return {
+    executedQuery,
+    results,
+  };
 }
 
 function fetchWithTimeout(
@@ -269,90 +514,44 @@ async function executeSearch(
     return cached;
   }
 
-  const executedQuery = buildSearchQuery(input);
-  const res = await withRetry(
-    () =>
-      fetchWithTimeout(
-        "https://api.tavily.com/search",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            query: executedQuery,
-            topic: "general",
-            search_depth: "basic",
-            max_results: clampCount(input.count, 5),
-            include_answer: false,
-            include_raw_content: false,
-            include_domains: input.allowed_domains,
-            exclude_domains: input.blocked_domains,
-          }),
-        },
-        12_000,
-        context.signal,
-      ),
-    {
-      label: "web_search",
-      signal: context.signal,
-      onRetry: (attempt, error, delayMs) => {
-        context.send({
-          type: "retrying",
-          scope: "tool",
-          tool: "web_search",
-          attempt,
-          delayMs,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      },
-    },
-  );
+  const searchVariants = buildSearchVariants(input);
+  const triedQueries: string[] = [];
+  const mergedResults = new Map<string, SearchResultItem>();
+  let rankedResults: Array<SearchResultItem & { score: number }> = [];
 
-  if (!res.ok) {
-    return JSON.stringify({ error: `Search failed: ${res.status} ${res.statusText}` });
+  try {
+    for (let index = 0; index < searchVariants.length; index++) {
+      const executedQuery = searchVariants[index]!;
+      const searchExecution = await executeSearchRequest(
+        apiKey,
+        input,
+        executedQuery,
+        index === 0 ? "basic" : "advanced",
+        context,
+      );
+
+      triedQueries.push(searchExecution.executedQuery);
+      for (const result of searchExecution.results) {
+        const existing = mergedResults.get(result.url);
+        if (!existing || scoreSearchResult(result, input) > scoreSearchResult(existing, input)) {
+          mergedResults.set(result.url, result);
+        }
+      }
+
+      rankedResults = rankSearchResults([...mergedResults.values()], input);
+      if (!shouldTrySearchFallback(rankedResults)) {
+        break;
+      }
+    }
+  } catch (error) {
+    return JSON.stringify({
+      error: error instanceof Error ? error.message : String(error),
+      queries_tried: triedQueries,
+    });
   }
 
-  const data = await res.json();
-  const seen = new Set<string>();
-  const results = ((data.results || []) as Record<string, unknown>[])
-    .map((r: Record<string, unknown>) => {
-      const url = typeof r.url === "string" ? r.url : "";
-      if (!url || seen.has(url)) return null;
-      seen.add(url);
-      let hostname: string | null = null;
-      try {
-        hostname = new URL(url).hostname.replace(/^www\./, "");
-      } catch {
-        hostname = null;
-      }
-      return {
-        title: typeof r.title === "string" ? r.title : "",
-        url,
-        domain: hostname,
-        snippet: typeof r.content === "string" ? r.content : "",
-        age: null as string | null,
-      } satisfies SearchResultItem;
-    })
-    .filter((result): result is SearchResultItem => Boolean(result))
-    .sort((a: SearchResultItem, b: SearchResultItem) => scoreSearchResult(b, input) - scoreSearchResult(a, input))
-    .map((result: SearchResultItem) => ({
-      ...result,
-      score: scoreSearchResult(result, input),
-    }));
-
   const output = truncate(
-    JSON.stringify({
-      tool: "WebSearch",
-      query: input.query,
-      executed_query: executedQuery,
-      allowed_domains: input.allowed_domains ?? [],
-      blocked_domains: input.blocked_domains ?? [],
-      result_count: results.length,
-      results,
-    }),
+    formatSearchResults(input, triedQueries, rankedResults),
     maxResultChars,
   );
   return writeCache(searchCache, cacheKey, output, SEARCH_CACHE_TTL_MS);
@@ -451,7 +650,7 @@ export const agentTools: Array<
 > = [
   {
     name: "web_search",
-    description: "WebSearch: search the public web for current information before building a widget.",
+    description: "WebSearch: discover candidate sources on the public web. Use this first for current facts, docs, APIs, and source discovery; if one search is weak, refine the query and search again.",
     readonly: true,
     timeoutMs: 12_000,
     maxResultChars: 16_000,
@@ -495,7 +694,7 @@ export const agentTools: Array<
   },
   {
     name: "fetch_url",
-    description: "WebFetch: fetch and extract content from a public URL.",
+    description: "WebFetch: fetch and extract content from a public URL. Use this after search to verify the exact page or endpoint instead of only saying that you will check it.",
     readonly: true,
     timeoutMs: 10_000,
     maxResultChars: 20_000,

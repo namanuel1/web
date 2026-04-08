@@ -6,6 +6,19 @@ export interface AuthUser {
   email: string | null;
 }
 
+interface VerifiedAuthUser extends AuthUser {
+  emailVerified: boolean;
+}
+
+type CachedTokenEntry = VerifiedAuthUser & {
+  expiresAt: number;
+};
+
+const TOKEN_CACHE_TTL_MS = 60_000;
+const TOKEN_CACHE_MAX_ENTRIES = 256;
+const TOKEN_CACHE_EXPIRY_SKEW_MS = 5_000;
+const tokenCache = new Map<string, CachedTokenEntry>();
+
 // Extend Express Request via declaration merging
 declare global {
   namespace Express {
@@ -15,25 +28,102 @@ declare global {
   }
 }
 
+function readCachedToken(token: string): VerifiedAuthUser | null {
+  const cached = tokenCache.get(token);
+  if (!cached) return null;
+  if (Date.now() >= cached.expiresAt) {
+    tokenCache.delete(token);
+    return null;
+  }
+
+  return {
+    uid: cached.uid,
+    email: cached.email,
+    emailVerified: cached.emailVerified,
+  };
+}
+
+function evictExpiredTokens(now = Date.now()) {
+  for (const [token, entry] of tokenCache) {
+    if (now >= entry.expiresAt) {
+      tokenCache.delete(token);
+    }
+  }
+}
+
+function trimTokenCache() {
+  if (tokenCache.size < TOKEN_CACHE_MAX_ENTRIES) {
+    return;
+  }
+
+  evictExpiredTokens();
+  if (tokenCache.size < TOKEN_CACHE_MAX_ENTRIES) {
+    return;
+  }
+
+  const overflow = tokenCache.size - TOKEN_CACHE_MAX_ENTRIES + 1;
+  let removed = 0;
+  for (const token of tokenCache.keys()) {
+    tokenCache.delete(token);
+    removed += 1;
+    if (removed >= overflow) {
+      break;
+    }
+  }
+}
+
+function getCacheExpiry(expSeconds?: number): number {
+  const ttlExpiry = Date.now() + TOKEN_CACHE_TTL_MS;
+  if (typeof expSeconds !== "number" || !Number.isFinite(expSeconds)) {
+    return ttlExpiry;
+  }
+
+  return Math.max(Date.now(), Math.min(ttlExpiry, (expSeconds * 1000) - TOKEN_CACHE_EXPIRY_SKEW_MS));
+}
+
+export async function verifyFirebaseBearerToken(
+  authorizationHeader?: string,
+): Promise<VerifiedAuthUser> {
+  if (!authorizationHeader?.startsWith("Bearer ")) {
+    throw new Error("unauthorized");
+  }
+
+  const token = authorizationHeader.slice(7).trim();
+  if (!token) {
+    throw new Error("unauthorized");
+  }
+
+  const cached = readCachedToken(token);
+  if (cached) {
+    return cached;
+  }
+
+  const decoded = await getAuth().verifyIdToken(token);
+  const verifiedUser: VerifiedAuthUser = {
+    uid: decoded.uid,
+    email: decoded.email || null,
+    emailVerified: decoded.email_verified === true,
+  };
+
+  trimTokenCache();
+  tokenCache.set(token, {
+    ...verifiedUser,
+    expiresAt: getCacheExpiry(decoded.exp),
+  });
+
+  return verifiedUser;
+}
+
 export async function requireAuth(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
-  const header = req.headers.authorization;
-
-  if (!header?.startsWith("Bearer ")) {
-    res.status(401).json({ error: "Missing or malformed Authorization header" });
-    return;
-  }
-
-  const token = header.slice(7);
-
   try {
-    const decoded = await getAuth().verifyIdToken(token);
+    const decoded = await verifyFirebaseBearerToken(req.headers.authorization);
     req.user = {
       uid: decoded.uid,
-      email: decoded.email || null,
+      email: decoded.email,
     };
     next();
   } catch {

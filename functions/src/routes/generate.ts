@@ -6,6 +6,8 @@ import { runAgentLoop } from "../lib/agent/runtime.js";
 import type Anthropic from "@anthropic-ai/sdk";
 
 const router = Router();
+const STREAM_CHUNK_FLUSH_MS = 32;
+const STREAM_CHUNK_MAX_BUFFER = 1024;
 
 function normalizeMessages(input: unknown): Anthropic.Messages.MessageParam[] | undefined {
   if (!Array.isArray(input)) return undefined;
@@ -44,16 +46,61 @@ router.post("/", async (req, res) => {
   res.flushHeaders?.();
 
   const abortController = new AbortController();
+  let bufferedChunk = "";
+  let flushTimer: NodeJS.Timeout | null = null;
+
   req.on("close", () => {
     if (!abortController.signal.aborted) {
       abortController.abort(new Error("Client disconnected"));
     }
   });
 
-  function send(data: Record<string, unknown>) {
+  function clearFlushTimer() {
+    if (!flushTimer) return;
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+
+  function writeEvent(data: Record<string, unknown>) {
     if (!abortController.signal.aborted) {
       res.write(`data: ${JSON.stringify(data)}\n\n`);
     }
+  }
+
+  function flushChunkBuffer() {
+    if (!bufferedChunk) return;
+    const text = bufferedChunk;
+    bufferedChunk = "";
+    clearFlushTimer();
+    writeEvent({ type: "chunk", text });
+  }
+
+  function scheduleChunkFlush() {
+    if (flushTimer) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      flushChunkBuffer();
+    }, STREAM_CHUNK_FLUSH_MS);
+    flushTimer.unref?.();
+  }
+
+  function send(data: Record<string, unknown>) {
+    if (abortController.signal.aborted) {
+      return;
+    }
+
+    if (data.type === "chunk" && typeof data.text === "string" && data.text.length > 0) {
+      bufferedChunk += data.text;
+      if (bufferedChunk.length >= STREAM_CHUNK_MAX_BUFFER) {
+        flushChunkBuffer();
+      } else {
+        scheduleChunkFlush();
+      }
+      return;
+    }
+
+    flushChunkBuffer();
+    writeEvent(data);
   }
 
   try {
@@ -69,12 +116,14 @@ router.post("/", async (req, res) => {
       // The agent loop already streamed an explanation and suggestions
       // to the user via the sad-path follow-up. Just signal completion.
       send({ type: "no_widget" });
+      flushChunkBuffer();
       res.end();
       return;
     }
 
     if (!widgetResult.jsx) {
       send({ type: "error", error: "Widget code was empty" });
+      flushChunkBuffer();
       res.end();
       return;
     }
@@ -83,6 +132,7 @@ router.post("/", async (req, res) => {
 
     if (result.error) {
       send({ type: "error", error: result.error });
+      flushChunkBuffer();
       res.end();
       return;
     }
@@ -101,6 +151,9 @@ router.post("/", async (req, res) => {
       const msg = err instanceof Error ? err.message : "Unknown error";
       send({ type: "error", error: msg });
     }
+  } finally {
+    clearFlushTimer();
+    flushChunkBuffer();
   }
 
   res.end();

@@ -19,6 +19,7 @@ router.get("/", async (req, res) => {
   const { uid } = req.user!;
   const snap = await savedWidgets()
     .where("ownerId", "==", uid)
+    .orderBy("updatedAt", "desc")
     .get();
 
   const items = snap.docs.map((doc) => ({
@@ -34,11 +35,7 @@ router.get("/", async (req, res) => {
     sourceWidgetId: doc.data().sourceWidgetId || null,
     createdAt: doc.data().createdAt,
     updatedAt: doc.data().updatedAt,
-  })).sort((a, b) => {
-    const aTime = a.updatedAt?.toMillis?.() ?? 0;
-    const bTime = b.updatedAt?.toMillis?.() ?? 0;
-    return bTime - aTime;
-  });
+  }));
 
   res.json({ savedWidgets: items });
 });

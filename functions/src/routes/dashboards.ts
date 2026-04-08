@@ -22,6 +22,40 @@ const EMPTY_DASHBOARD_MEMORY = {
   recentActivity: [],
 };
 
+function normalizeCanvasInk(input: unknown) {
+  if (!Array.isArray(input)) return [];
+
+  return input
+    .map((stroke) => {
+      if (!stroke || typeof stroke !== "object") return null;
+
+      const candidate = stroke as Record<string, unknown>;
+      const points = Array.isArray(candidate.points)
+        ? candidate.points
+            .map((point) => {
+              if (!point || typeof point !== "object") return null;
+              const rawPoint = point as Record<string, unknown>;
+              const x = typeof rawPoint.x === "number" ? rawPoint.x : null;
+              const y = typeof rawPoint.y === "number" ? rawPoint.y : null;
+              if (x === null || y === null) return null;
+              return { x, y };
+            })
+            .filter((point): point is { x: number; y: number } => point !== null)
+        : [];
+
+      if (points.length === 0) return null;
+
+      return {
+        id: typeof candidate.id === "string" ? candidate.id : `stroke_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        color: typeof candidate.color === "string" ? candidate.color : "#E1CA96",
+        width: typeof candidate.width === "number" && Number.isFinite(candidate.width) ? candidate.width : 2.5,
+        points: points.slice(0, 4000),
+      };
+    })
+    .filter((stroke): stroke is { id: string; color: string; width: number; points: Array<{ x: number; y: number }> } => stroke !== null)
+    .slice(0, 500);
+}
+
 function normalizeDashboardMemory(input: unknown) {
   if (!input || typeof input !== "object") {
     return { ...EMPTY_DASHBOARD_MEMORY };
@@ -57,6 +91,7 @@ router.get("/", async (req, res) => {
   const snap = await dashboards()
     .where("ownerId", "==", uid)
     .orderBy("updatedAt", "desc")
+    .select("name", "widgets", "createdAt", "updatedAt")
     .get();
   const list = snap.docs.map((d) => ({
     id: d.id,
@@ -90,6 +125,7 @@ router.post("/", async (req, res) => {
     name,
     widgets: [],
     widgetState: {},
+    canvasInk: [],
     memory: EMPTY_DASHBOARD_MEMORY,
     createdAt: now,
     updatedAt: now,
@@ -115,17 +151,18 @@ router.get("/:id", async (req, res) => {
     name: data.name,
     widgets: data.widgets || [],
     widgetState: data.widgetState || {},
+    canvasInk: normalizeCanvasInk(data.canvasInk),
     memory: normalizeDashboardMemory(data.memory),
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   });
 });
 
-// Save widgets array
+// Save dashboard layout state
 router.put("/:id", async (req, res) => {
   const { uid } = req.user!;
   const { id } = req.params;
-  const { widgets } = req.body;
+  const { widgets, canvasInk } = req.body as { widgets?: unknown; canvasInk?: unknown };
 
   const idErr = validateId(id, "dashboardId");
   if (idErr) { res.status(400).json({ error: idErr }); return; }
@@ -135,11 +172,17 @@ router.put("/:id", async (req, res) => {
     return;
   }
 
+  if (canvasInk !== undefined && !Array.isArray(canvasInk)) {
+    res.status(400).json({ error: "canvasInk must be an array" });
+    return;
+  }
+
   const result = await getOwnedDashboard(uid, id);
   if (!result) { res.status(404).json({ error: "Dashboard not found" }); return; }
 
   await result.ref.update({
     widgets,
+    canvasInk: normalizeCanvasInk(canvasInk ?? result.data.canvasInk),
     updatedAt: FieldValue.serverTimestamp(),
   });
 

@@ -8,11 +8,19 @@ import Dashboard from "@/app/components/Dashboard";
 import type { WidgetData } from "@/app/components/Widget";
 import type { DashboardMemory } from "@/lib/dashboard-memory";
 
+interface CanvasInkStroke {
+  id: string;
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+}
+
 interface DashboardResponse {
   id: string;
   name: string;
   widgets: WidgetData[];
   widgetState: Record<string, Record<string, unknown>>;
+  canvasInk?: CanvasInkStroke[];
   memory: DashboardMemory;
 }
 
@@ -57,7 +65,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         style={{
           position: "fixed", top: 12, left: 12, zIndex: 200,
           padding: "6px 14px",
-          background: "rgba(43, 54, 43, .85)", backdropFilter: "blur(8px)",
+          background: "rgba(var(--surface-rgb), 0.85)", backdropFilter: "blur(8px)",
           color: "var(--white-muted)", border: "1px solid rgba(255,255,255,.1)",
           borderRadius: 8, fontSize: 12, cursor: "pointer",
         }}
@@ -68,6 +76,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         dashboardId={id}
         initialWidgets={data!.widgets}
         initialWidgetState={data!.widgetState}
+        initialCanvasInk={data!.canvasInk || []}
         initialMemory={data!.memory}
       />
     </>

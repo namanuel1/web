@@ -10,13 +10,52 @@ interface DashboardMeta {
   id: string;
   name: string;
   widgetCount: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: unknown;
+  updatedAt: unknown;
 }
 
-function timeAgo(dateStr: string): string {
-  const date = new Date(dateStr);
-  if (isNaN(date.getTime())) return "";
+interface PreviewBlock {
+  w: number;
+  h: number;
+  opacity: number;
+}
+
+function parseDateValue(value: unknown): Date | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+
+  if (typeof value === "string" || typeof value === "number") {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  if (value && typeof value === "object") {
+    const candidate = value as {
+      _seconds?: number;
+      _nanoseconds?: number;
+      seconds?: number;
+      nanoseconds?: number;
+      toDate?: () => Date;
+    };
+
+    if (typeof candidate.toDate === "function") {
+      const date = candidate.toDate();
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    const seconds = candidate.seconds ?? candidate._seconds;
+    const nanoseconds = candidate.nanoseconds ?? candidate._nanoseconds ?? 0;
+    if (typeof seconds === "number") {
+      const date = new Date(seconds * 1000 + nanoseconds / 1_000_000);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+  }
+
+  return null;
+}
+
+function timeAgo(dateValue: unknown): string {
+  const date = parseDateValue(dateValue);
+  if (!date) return "Unknown";
   const diff = Date.now() - date.getTime();
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return "Just now";
@@ -26,6 +65,23 @@ function timeAgo(dateStr: string): string {
   const days = Math.floor(hrs / 24);
   if (days < 30) return `${days}d ago`;
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function buildPreviewBlocks(count: number, id: string): PreviewBlock[] {
+  let seed = 0;
+  for (let i = 0; i < id.length; i++) seed = ((seed << 5) - seed + id.charCodeAt(i)) | 0;
+
+  const nextRandom = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const shown = Math.min(count, 6);
+  return Array.from({ length: shown }, () => ({
+    w: 18 + Math.floor(nextRandom() * 28),
+    h: 10 + Math.floor(nextRandom() * 16),
+    opacity: 0.15 + nextRandom() * 0.25,
+  }));
 }
 
 function MiniPreview({ count, id }: { count: number; id: string }) {
@@ -44,16 +100,7 @@ function MiniPreview({ count, id }: { count: number; id: string }) {
     );
   }
 
-  let seed = 0;
-  for (let i = 0; i < id.length; i++) seed = ((seed << 5) - seed + id.charCodeAt(i)) | 0;
-  const rng = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-
-  const shown = Math.min(count, 6);
-  const blocks = Array.from({ length: shown }, () => ({
-    w: 18 + Math.floor(rng() * 28),
-    h: 10 + Math.floor(rng() * 16),
-    opacity: 0.15 + rng() * 0.25,
-  }));
+  const blocks = buildPreviewBlocks(count, id);
 
   return (
     <div className="flex h-full items-center justify-center gap-1.5 px-3">
@@ -164,7 +211,7 @@ export default function DashboardsPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#161C16]">
+      <div className="flex min-h-screen items-center justify-center" style={{ backgroundColor: "var(--black)" }}>
         <div className="flex items-center gap-3 text-[13px] text-white/25">
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/[0.06] border-t-[#E1CA96]/40" />
           Loading dashboards
@@ -174,10 +221,27 @@ export default function DashboardsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#161C16]">
+    <div
+      className="relative min-h-screen overflow-hidden"
+      style={{
+        backgroundColor: "var(--black)",
+        backgroundImage:
+          "linear-gradient(180deg, rgb(var(--surface-rgb)) 0%, rgba(var(--surface-rgb), 0.95) 18%, rgba(var(--surface-rgb), 0.72) 38%, rgba(var(--black-rgb), 0.92) 72%, rgb(var(--black-rgb)) 100%)",
+      }}
+    >
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-[380px]"
+        style={{
+          background:
+            "radial-gradient(circle at top, rgba(var(--surface-rgb), 0.22) 0%, rgba(var(--surface-rgb), 0.12) 34%, transparent 74%)",
+        }}
+      />
       {/* Header */}
-      <header className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center justify-between border-b border-white/[0.04] bg-[#161C16]/80 px-6 backdrop-blur-2xl">
-        <span className="text-[16px] font-bold tracking-[-0.03em] text-[#E1CA96]">Modelitt</span>
+      <header
+        className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center justify-between border-b border-white/[0.04] px-6 backdrop-blur-2xl"
+        style={{ backgroundColor: "rgba(var(--black-rgb), 0.8)" }}
+      >
+        <span className="text-[22px] font-bold tracking-[-0.03em] text-[#E1CA96]" style={{ fontFamily: "var(--font-pacifico)" }}>Modelitt</span>
         <div className="flex items-center gap-2.5">
           <span className="hidden sm:block text-[12px] text-white/20">{user?.displayName || user?.email}</span>
           <button
@@ -194,8 +258,8 @@ export default function DashboardsPage() {
       </header>
 
       {/* Content */}
-      <div className="px-6 pt-[88px] pb-20">
-        <div className="mx-auto max-w-[1080px]">
+      <div className="relative z-10 px-6 pt-[88px] pb-20">
+        <div className="mx-auto max-w-[1400px]">
 
           {/* Title row */}
           <div className="mb-10 flex items-end justify-between gap-4">
@@ -253,24 +317,38 @@ export default function DashboardsPage() {
             </div>
           ) : (
             /* Grid */
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {dashboards.map((d) => (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {[...dashboards]
+                .sort((a, b) => {
+                  const updatedA = parseDateValue(a.updatedAt)?.getTime() ?? 0;
+                  const updatedB = parseDateValue(b.updatedAt)?.getTime() ?? 0;
+                  return updatedB - updatedA;
+                })
+                .map((d) => (
                 <div
                   key={d.id}
-                  className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.05] bg-[#1c231c] transition-all duration-300 cursor-pointer hover:border-white/[0.1] hover:shadow-[0_12px_48px_-8px_rgba(0,0,0,0.4),0_0_0_1px_rgba(225,202,150,0.04)]"
+                  className="group relative flex flex-col rounded-2xl border border-white/[0.05] transition-all duration-300 cursor-pointer hover:border-white/[0.1] hover:shadow-[0_12px_48px_-8px_rgba(0,0,0,0.4),0_0_0_1px_rgba(225,202,150,0.04)]"
+                  style={{ backgroundColor: "rgba(var(--surface-rgb), 0.72)" }}
                   onClick={() => router.push(`/dashboards/${d.id}`)}
                 >
-                  {/* Preview */}
-                  <div className="h-[100px] border-b border-white/[0.03] bg-[#181f18]">
-                    <MiniPreview count={d.widgetCount} id={d.id} />
+                  {/* Preview — overflows into info area via gradient */}
+                  <div className="relative h-[130px]">
+                    <div className="absolute inset-0 rounded-t-2xl overflow-hidden" style={{ backgroundColor: "rgba(var(--black-rgb), 0.55)" }}>
+                      <MiniPreview count={d.widgetCount} id={d.id} />
+                    </div>
+                    <div
+                      className="absolute bottom-0 left-0 right-0 h-[50px]"
+                      style={{ background: "linear-gradient(to top, rgba(var(--surface-rgb), 0.72), transparent)" }}
+                    />
                   </div>
 
                   {/* Info */}
-                  <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="relative -mt-2 flex flex-1 flex-col justify-between px-4 pb-4">
                     <div>
                       {renamingId === d.id ? (
                         <input
-                          className="mb-1 w-full rounded-lg border border-[#E1CA96]/30 bg-[#161C16] px-2.5 py-1.5 text-[14px] font-medium text-white outline-none ring-2 ring-[#E1CA96]/10"
+                          className="mb-1 w-full rounded-lg border border-[#E1CA96]/30 px-2.5 py-1.5 text-[14px] font-medium text-white outline-none ring-2 ring-[#E1CA96]/10"
+                          style={{ backgroundColor: "var(--black)" }}
                           value={renameValue}
                           onChange={(e) => setRenameValue(e.target.value)}
                           onBlur={() => finishRename(d.id)}
@@ -294,11 +372,16 @@ export default function DashboardsPage() {
                             <rect x="3" y="14" width="7" height="7" />
                             <rect x="14" y="14" width="7" height="7" />
                           </svg>
-                          {d.widgetCount}
+                          {d.widgetCount} widget{d.widgetCount !== 1 ? "s" : ""}
                         </span>
-                        <span className="h-[2px] w-[2px] rounded-full bg-white/[0.1]" />
-                        <span>{timeAgo(d.updatedAt)}</span>
                       </div>
+                    </div>
+                    <div className="mt-3 flex items-center gap-1.5 text-[10px] font-medium text-white/[0.28]">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="10" />
+                        <polyline points="12 6 12 12 16 14" />
+                      </svg>
+                      {timeAgo(d.updatedAt)}
                     </div>
                   </div>
 
@@ -308,7 +391,8 @@ export default function DashboardsPage() {
                     ref={menuId === d.id ? menuRef : null}
                   >
                     <button
-                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.06] bg-[#1c231c]/90 text-white/25 backdrop-blur-sm transition-all duration-150 hover:border-white/[0.15] hover:bg-[#252e25] hover:text-white/60 cursor-pointer"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.06] text-white/25 backdrop-blur-sm transition-all duration-150 hover:border-white/[0.15] hover:text-white/60 cursor-pointer"
+                      style={{ backgroundColor: "rgba(var(--surface-rgb), 0.9)" }}
                       onClick={(e) => {
                         e.stopPropagation();
                         setMenuId(menuId === d.id ? null : d.id);
@@ -321,7 +405,10 @@ export default function DashboardsPage() {
                       </svg>
                     </button>
                     {menuId === d.id && (
-                      <div className="absolute right-0 top-9 z-50 min-w-[140px] overflow-hidden rounded-xl border border-white/[0.08] bg-[#1a221a] p-1 shadow-[0_16px_48px_rgba(0,0,0,0.5),0_0_0_1px_rgba(0,0,0,0.2)]">
+                      <div
+                        className="absolute right-0 top-9 z-50 min-w-[140px] overflow-hidden rounded-xl border border-white/[0.08] p-1 shadow-[0_16px_48px_rgba(0,0,0,0.5),0_0_0_1px_rgba(0,0,0,0.2)]"
+                        style={{ backgroundColor: "rgba(var(--surface-rgb), 0.96)" }}
+                      >
                         <button
                           className="flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-left text-[12px] text-white/45 bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-white/[0.04] hover:text-white/75"
                           onClick={(e) => {

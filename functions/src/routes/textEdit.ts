@@ -1,9 +1,9 @@
 import { Router } from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.js";
+import { getAnthropicClient } from "../lib/anthropic.js";
 
 const router = Router();
-const client = new Anthropic();
 const MODEL = "claude-sonnet-4-20250514";
 
 router.post("/", async (req, res) => {
@@ -19,6 +19,7 @@ router.post("/", async (req, res) => {
   }
 
   try {
+    const client = getAnthropicClient();
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 1200,

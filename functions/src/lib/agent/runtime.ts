@@ -1,10 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { getAnthropicClient } from "../anthropic.js";
 import { withRetry } from "./retry.js";
 import { getAnthropicTools, getToolByName } from "./tools.js";
 import type { SendEvent, WidgetDraft } from "./types.js";
 
 const MAX_TURNS = 10;
+const MAX_NO_ACTION_REPAIRS = 2;
 const MODEL = "claude-sonnet-4-20250514";
+const ANTHROPIC_TOOLS = getAnthropicTools();
 
 interface RunAgentLoopOptions {
   systemPrompt: string;
@@ -16,6 +19,42 @@ interface RunAgentLoopOptions {
 
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function extractAssistantText(content: Anthropic.Messages.Message["content"]): string {
+  return content
+    .filter((block): block is Anthropic.Messages.TextBlock => block.type === "text")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+}
+
+function buildNoActionRepairPrompt(assistantText: string, hasResearched: boolean): string {
+  const summary = assistantText
+    ? `Previous assistant text (context only): "${assistantText.replace(/\s+/g, " ").slice(0, 240)}"\n\n`
+    : "";
+
+  if (!hasResearched) {
+    return (
+      summary +
+      "Your previous turn did not take a real action.\n" +
+      "Do not describe a plan. On this turn, you must take the next concrete step with a tool.\n" +
+      "If current information or source discovery is needed, call web_search now.\n" +
+      "If you already know a promising URL, call fetch_url now.\n" +
+      "If one critical ambiguity truly blocks progress, call ask_user.\n" +
+      "Do not output plan-only text."
+    );
+  }
+
+  return (
+    summary +
+    "Your previous turn did not take a real action.\n" +
+    "Do not describe a plan. On this turn, take the next concrete step with a tool.\n" +
+    "If you still need one more verification step, call web_search or fetch_url now.\n" +
+    "If you are ready, call create_widget now.\n" +
+    "If one critical ambiguity truly blocks completion, call ask_user.\n" +
+    "Do not output plan-only text."
+  );
 }
 
 async function executeResearchTools(
@@ -91,7 +130,7 @@ export async function runAgentLoop({
   send,
   signal,
 }: RunAgentLoopOptions): Promise<WidgetDraft | null> {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || "" });
+  const client = getAnthropicClient();
   const messages: Anthropic.Messages.MessageParam[] = initialMessages?.length
     ? [...initialMessages]
     : [{ role: "user", content: userPrompt }];
@@ -101,12 +140,16 @@ export async function runAgentLoop({
   let widgetResult: WidgetDraft | null = null;
   let hasResearched = false;
   let askedUser = false;
+  let noActionRepairCount = 0;
+  let pendingToolChoice: Anthropic.Messages.ToolChoice | undefined;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (signal.aborted) {
       throw signal.reason ?? new Error("Aborted");
     }
 
     send({ type: "agent_turn_started", turn: turn + 1 });
+    const toolChoiceForTurn = pendingToolChoice;
+    pendingToolChoice = undefined;
 
     const response = await withRetry(
       async () => {
@@ -114,7 +157,8 @@ export async function runAgentLoop({
           model: MODEL,
           max_tokens: 8192,
           system: systemPrompt,
-          tools: getAnthropicTools(),
+          tools: ANTHROPIC_TOOLS,
+          tool_choice: toolChoiceForTurn,
           messages,
         }, { signal });
 
@@ -145,9 +189,21 @@ export async function runAgentLoop({
       (block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use",
     );
     if (toolBlocks.length === 0) {
+      const assistantText = extractAssistantText(response.content);
+      if (noActionRepairCount < MAX_NO_ACTION_REPAIRS && turn < MAX_TURNS - 1) {
+        noActionRepairCount += 1;
+        pendingToolChoice = { type: "any" };
+        messages.push({
+          role: "user",
+          content: buildNoActionRepairPrompt(assistantText, hasResearched),
+        });
+        send({ type: "agent_turn_finished", turn: turn + 1, outcome: "repair_no_action" });
+        continue;
+      }
       send({ type: "agent_turn_finished", turn: turn + 1, outcome: "no_tools" });
       break;
     }
+    noActionRepairCount = 0;
 
     const createWidgetBlocks = toolBlocks.filter((toolBlock) => toolBlock.name === "create_widget");
     const askUserBlocks = toolBlocks.filter((toolBlock) => toolBlock.name === "ask_user");
@@ -259,14 +315,18 @@ export async function runAgentLoop({
   // Sad path: no widget was produced after exhausting research.
   // Do one final model call to explain what went wrong and offer alternatives,
   // streamed into the same chat so the user sees a helpful response.
-  if (!widgetResult && hasResearched && !askedUser) {
+  if (!widgetResult && !askedUser) {
     send({ type: "agent_turn_started", turn: MAX_TURNS + 1 });
     messages.push({
       role: "user",
       content:
-        "You were unable to build the requested widget. In a short, friendly response:\n" +
-        "1. Explain specifically why you couldn't build it (what data source or API was unavailable, what went wrong).\n" +
-        "2. Suggest 2-3 alternative widgets you COULD build that would be relevant and helpful to what the user was trying to accomplish.\n" +
+        (hasResearched
+          ? "You were unable to build the requested widget. In a short, friendly response:\n" +
+            "1. Explain specifically why you couldn't build it (what data source or API was unavailable, what went wrong).\n" +
+            "2. Suggest 2-3 alternative widgets you COULD build that would be relevant and helpful to what the user was trying to accomplish.\n"
+          : "You did not produce a widget. In a short, friendly response:\n" +
+            "1. Explain what information, source, or decision was still missing.\n" +
+            "2. State the concrete next search, verification step, or clarification that would unblock the widget.\n") +
         "Do NOT call any tools. Just respond with text.",
     });
 

@@ -1,37 +1,30 @@
 import { Router } from "express";
 import Stripe from "stripe";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { verifyFirebaseBearerToken } from "../middleware/auth.js";
 
 const router = Router();
+let stripeClient: Stripe | null = null;
 
 function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY not configured");
-  return new Stripe(key);
-}
+  if (!stripeClient) {
+    stripeClient = new Stripe(key);
+  }
 
-async function verifyBearerToken(authorizationHeader?: string) {
-  if (!authorizationHeader?.startsWith("Bearer ")) {
-    throw new Error("unauthorized");
-  }
-  const idToken = authorizationHeader.slice(7).trim();
-  const decoded = await getAuth().verifyIdToken(idToken);
-  if (!decoded.email_verified) {
-    throw new Error("email_unverified");
-  }
-  return decoded;
+  return stripeClient;
 }
 
 router.post("/create-checkout-session", async (req, res) => {
   try {
-    let decoded: Awaited<ReturnType<typeof verifyBearerToken>>;
+    let decoded: Awaited<ReturnType<typeof verifyFirebaseBearerToken>>;
     try {
-      decoded = await verifyBearerToken(req.headers.authorization);
-    } catch (error) {
-      if (error instanceof Error && error.message === "email_unverified") {
+      decoded = await verifyFirebaseBearerToken(req.headers.authorization);
+      if (!decoded.emailVerified) {
         return res.status(403).json({ success: false, error: "Email not verified" });
       }
+    } catch (error) {
       return res.status(401).json({ success: false, error: "Unauthorized. Please log in." });
     }
 
@@ -91,13 +84,13 @@ router.post("/create-checkout-session", async (req, res) => {
 
 router.post("/create-portal-session", async (req, res) => {
   try {
-    let decoded: Awaited<ReturnType<typeof verifyBearerToken>>;
+    let decoded: Awaited<ReturnType<typeof verifyFirebaseBearerToken>>;
     try {
-      decoded = await verifyBearerToken(req.headers.authorization);
-    } catch (error) {
-      if (error instanceof Error && error.message === "email_unverified") {
+      decoded = await verifyFirebaseBearerToken(req.headers.authorization);
+      if (!decoded.emailVerified) {
         return res.status(403).json({ success: false, error: "Email not verified" });
       }
+    } catch (error) {
       return res.status(401).json({ success: false, error: "Unauthorized. Please log in." });
     }
 
