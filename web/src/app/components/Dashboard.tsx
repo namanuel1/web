@@ -1390,7 +1390,7 @@ export default function Dashboard({
       </svg>
 
       {/* Empty state */}
-      {!widgets.length && !loading && (
+      {!widgets.length && !canvasInk.length && !loading && (
         <div className="empty">
           <div className="empty-glow" />
           <div className="empty-title">Your canvas is empty</div>
