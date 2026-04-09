@@ -93,7 +93,7 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
           <span className="text-[13px] text-white/20">/month</span>
         </div>
         <div className="mt-3 h-px w-full bg-linear-to-r from-white/[0.06] to-transparent" />
-        <span className="mt-3 text-[12px] leading-relaxed text-white/30">
+        <span className="mt-3 text-[12px] leading-[1.3] text-white/30">
           {hasUsedTrial ? "Cancel anytime." : "1-month free trial. Cancel anytime."}
         </span>
         <div className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] py-2.5 text-[13px] font-medium text-white/60 ring-1 ring-white/[0.06] transition-all duration-300 group-hover:bg-white/[0.1] group-hover:text-white/80 group-hover:ring-white/[0.1]">
@@ -120,7 +120,7 @@ function PlanPicker({ hasUsedTrial }: { hasUsedTrial: boolean }) {
           <span className="text-[13px] text-white/20">/year</span>
         </div>
         <div className="mt-3 h-px w-full bg-linear-to-r from-[#E1CA96]/[0.1] to-transparent" />
-        <span className="mt-3 text-[12px] leading-relaxed text-white/30">
+        <span className="mt-3 text-[12px] leading-[1.3] text-white/30">
           {hasUsedTrial ? "Save 3 months." : "1-month free trial. Save 3 months."}
         </span>
         <div className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#E1CA96] py-2.5 text-[13px] font-semibold text-[#111] shadow-[0_0_24px_rgba(225,202,150,0.1)] transition-all duration-300 group-hover:shadow-[0_0_32px_rgba(225,202,150,0.15)]">
@@ -370,7 +370,7 @@ export default function SettingsPage() {
 
           {/* Page title */}
           <div className="mb-10">
-            <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-white">Settings</h1>
+            <h1 className="text-[24px] font-semibold tracking-[-0.01em] text-white">Settings</h1>
             <p className="mt-1 text-[14px] text-white/25">Manage your account and subscription</p>
           </div>
 

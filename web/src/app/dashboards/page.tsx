@@ -258,7 +258,7 @@ export default function DashboardsPage() {
         className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center justify-between border-b border-white/[0.04] px-6 backdrop-blur-2xl"
         style={{ backgroundColor: "rgba(var(--black-rgb), 0.8)" }}
       >
-        <span className="text-[22px] font-bold tracking-[-0.03em] text-[#E1CA96]" style={{ fontFamily: "var(--font-pacifico)" }}>Modelitt</span>
+        <span className="text-[22px] font-bold tracking-[-0.01em] text-[#E1CA96]" style={{ fontFamily: "var(--font-pacifico)" }}>Modelitt</span>
         <div className="flex items-center gap-2.5">
           <span className="hidden sm:block text-[12px] text-white/20">{user?.displayName || user?.email}</span>
           <button
@@ -284,7 +284,7 @@ export default function DashboardsPage() {
           {/* Title row */}
           <div className="mb-10 flex items-end justify-between gap-4">
             <div>
-              <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-white">
+              <h1 className="text-[26px] font-semibold tracking-[-0.01em] text-white">
                 Dashboards
               </h1>
               <p className="mt-1.5 text-[13px] text-white/[0.18]">
@@ -320,7 +320,7 @@ export default function DashboardsPage() {
                 </div>
               </div>
               <h2 className="mb-1.5 text-[15px] font-semibold text-white/60">No dashboards yet</h2>
-              <p className="mb-8 text-center text-[13px] leading-relaxed text-white/20">
+              <p className="mb-8 text-center text-[13px] leading-[1.3] text-white/20">
                 Build AI-powered dashboards with<br />real-time data and custom widgets
               </p>
               <button
@@ -386,7 +386,7 @@ export default function DashboardsPage() {
                           autoFocus
                         />
                       ) : (
-                        <h3 className="mb-2 truncate text-[14px] font-medium leading-snug text-white/80 transition-colors duration-200 group-hover:text-white/95">
+                        <h3 className="mb-2 truncate text-[14px] font-medium leading-[1.1] text-white/80 transition-colors duration-200 group-hover:text-white/95">
                           {d.name}
                         </h3>
                       )}

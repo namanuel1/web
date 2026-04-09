@@ -60,19 +60,19 @@ export function UseCases() {
       <div className="relative mx-auto max-w-[1080px] px-6 md:px-10">
         <div
           ref={ref}
-          className={`transition-all duration-700 ${
+          className={`rel-stack-2x transition-all duration-700 ${
             isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
           }`}
         >
           {/* Section header */}
-          <div className="mx-auto mb-16 max-w-[520px] text-center">
-            <p className="mb-4 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
+          <div className="mx-auto max-w-[520px] text-center rel-stack-1x">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
               Built for every workflow
             </p>
-            <h2 className="mb-4 text-[2rem] font-semibold tracking-[-0.035em] text-white md:text-[2.75rem]">
+            <h2 className="text-[2rem] font-semibold tracking-[-0.01em] text-white md:text-[2.75rem]">
               One platform. Endless use cases.
             </h2>
-            <p className="text-[15px] leading-[1.6] text-white/35">
+            <p className="text-[15px] leading-[1.3] text-white/35">
               From Wall Street to ops teams, see how people build with Modelitt.
             </p>
           </div>
@@ -89,20 +89,24 @@ export function UseCases() {
                   }`}
                   style={{ transitionDelay: `${index * 70}ms` }}
                 >
-                  {/* Icon */}
-                  <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#E1CA96]/[0.07] ring-1 ring-[#E1CA96]/[0.08] transition-colors duration-300 group-hover:bg-[#E1CA96]/[0.1] group-hover:ring-[#E1CA96]/[0.14]">
-                    <Icon className="h-5 w-5 text-[#E1CA96]/70 transition-colors duration-300 group-hover:text-[#E1CA96]/90" />
+                  <div className="rel-stack-2x items-center">
+                    {/* Icon */}
+                    <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[#E1CA96]/[0.07] ring-1 ring-[#E1CA96]/[0.08] transition-colors duration-300 group-hover:bg-[#E1CA96]/[0.1] group-hover:ring-[#E1CA96]/[0.14]">
+                      <Icon className="h-5 w-5 text-[#E1CA96]/70 transition-colors duration-300 group-hover:text-[#E1CA96]/90" />
+                    </div>
+
+                    <div className="rel-stack-1x">
+                      {/* Title */}
+                      <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-white/90">
+                        {persona.title}
+                      </h3>
+
+                      {/* Description */}
+                      <p className="text-[14px] leading-[1.3] text-white/35">
+                        {persona.description}
+                      </p>
+                    </div>
                   </div>
-
-                  {/* Title */}
-                  <h3 className="mb-2.5 text-[16px] font-semibold tracking-[-0.01em] text-white/90">
-                    {persona.title}
-                  </h3>
-
-                  {/* Description */}
-                  <p className="text-[14px] leading-[1.65] text-white/35">
-                    {persona.description}
-                  </p>
                 </article>
               );
             })}

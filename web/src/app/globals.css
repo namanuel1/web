@@ -38,6 +38,8 @@
   --font: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --radius: 12px;
   --grid: 20px;
+  --space-1x: 16px;
+  --space-2x: 32px;
 }
 
 html, body {
@@ -45,7 +47,29 @@ html, body {
   background: var(--black);
   color: var(--white);
   font-family: var(--font);
+  line-height: 1.3;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.1;
+  letter-spacing: -0.07em;
+}
+
+p {
+  line-height: 1.3;
+}
+
+.rel-stack-1x {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1x);
+}
+
+.rel-stack-2x {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2x);
 }
 
 html.overflow-hidden, html.overflow-hidden body {
@@ -493,7 +517,7 @@ html:has(.canvas) body {
   color: var(--white-muted);
   text-align: center;
   max-width: 200px;
-  line-height: 1.4;
+  line-height: 1.3;
 }
 .wr-error-retry {
   margin-top: 8px;
@@ -553,8 +577,9 @@ html:has(.canvas) body {
 .empty-title {
   font-size: 18px;
   font-weight: 600;
+  line-height: 1.1;
   color: var(--white);
-  letter-spacing: -.03em;
+  letter-spacing: -.01em;
   opacity: .7;
 }
 
@@ -562,7 +587,7 @@ html:has(.canvas) body {
   font-size: 13px;
   color: var(--white-muted);
   text-align: center;
-  line-height: 1.6;
+  line-height: 1.3;
 }
 
 .empty-keys {
@@ -815,7 +840,7 @@ html:has(.canvas) body {
   padding: 0 14px 12px;
   font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
   font-size: 11.5px;
-  line-height: 1.65;
+  line-height: 1.3;
   color: var(--white-muted);
   white-space: pre-wrap;
   word-break: break-word;
@@ -899,7 +924,7 @@ html:has(.canvas) body {
   border-radius: 12px;
   color: #fca5a5;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.3;
 }
 
 .cmd-spin {
@@ -1136,14 +1161,15 @@ html:has(.canvas) body {
 .saved-widgets-title {
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.1;
   color: var(--white);
-  letter-spacing: -.02em;
+  letter-spacing: -.01em;
 }
 
 .saved-widgets-subtitle {
   margin-top: 4px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.3;
   color: var(--white-muted);
 }
 
@@ -1172,7 +1198,7 @@ html:has(.canvas) body {
   border-radius: 14px;
   color: var(--white-muted);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.3;
 }
 
 .saved-widgets-list {
@@ -1202,6 +1228,7 @@ html:has(.canvas) body {
 .saved-widgets-item-title {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.1;
   color: var(--white);
   letter-spacing: -.01em;
 }
@@ -1209,7 +1236,7 @@ html:has(.canvas) body {
 .saved-widgets-item-desc {
   margin-top: 5px;
   font-size: 11.5px;
-  line-height: 1.55;
+  line-height: 1.3;
   color: var(--white-muted);
 }
 
@@ -1293,11 +1320,13 @@ html:has(.canvas) body {
 
 .auth-title {
   font-size: 24px; font-weight: 700; color: var(--white);
+  line-height: 1.1;
   margin-bottom: 4px;
 }
 
 .auth-subtitle {
   font-size: 14px; color: var(--white-muted);
+  line-height: 1.3;
   margin-bottom: 28px;
 }
 
@@ -1387,7 +1416,7 @@ html:has(.canvas) body {
 
 .app-header-logo {
   font-size: 15px; font-weight: 600; color: var(--accent);
-  letter-spacing: -.02em;
+  letter-spacing: -.01em;
 }
 
 .app-header-user {

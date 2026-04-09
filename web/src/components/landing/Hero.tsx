@@ -83,21 +83,25 @@ export function Hero() {
 
       {/* ── Content ── */}
       <div className="mx-auto max-w-[1080px] px-6 md:px-10 pt-44 pb-32 md:pt-52 md:pb-40">
-        <div className="mx-auto max-w-[720px] text-center">
-          {/* Heading — no fixed height, generous min-height so layout doesn't jump */}
-          <div className="min-h-[120px] md:min-h-[160px] flex items-center justify-center mb-6">
-            <h1 className="text-[2.25rem] font-semibold leading-[1.15] tracking-[-0.035em] text-white sm:text-[2.75rem] md:text-[3.5rem]">
-              {displayedStatic}
-              <span className="text-[#E1CA96]">{displayedPhrase}</span>
-              <span className="ml-0.5 inline-block h-[0.8em] w-[2.5px] translate-y-[0.06em] rounded-full bg-[#E1CA96] align-middle animate-[blink_0.8s_ease-in-out_infinite]" />
-            </h1>
-          </div>
+        <div className="mx-auto max-w-[720px] text-center rel-stack-2x">
+          <div className="rel-stack-1x">
+            {/* Heading — no fixed height, generous min-height so layout doesn't jump */}
+            <div className="min-h-[120px] md:min-h-[160px] flex items-center justify-center">
+              <h1 className="text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.01em] text-white sm:text-[2.75rem] md:text-[3.5rem]">
+                <span className="block">{displayedStatic}</span>
+                <span className="block text-[#E1CA96]">
+                  {displayedPhrase}
+                  <span className="ml-0.5 inline-block h-[0.8em] w-[2.5px] translate-y-[0.06em] rounded-full bg-[#E1CA96] align-middle animate-[blink_0.8s_ease-in-out_infinite]" />
+                </span>
+              </h1>
+            </div>
 
-          {/* Subtitle */}
-          <p className="mx-auto max-w-[520px] text-[1.05rem] leading-[1.7] text-white/40 md:text-[1.15rem] mb-10">
-            Describe what you need. Get a live, interactive dashboard, powered
-            by AI that researches, builds, and updates in real time.
-          </p>
+            {/* Subtitle */}
+            <p className="mx-auto max-w-[520px] text-[1.05rem] leading-[1.3] text-white/40 md:text-[1.15rem]">
+              Describe what you need. Get a live, interactive dashboard, powered
+              by AI that researches, builds, and updates in real time.
+            </p>
+          </div>
 
           {/* CTAs */}
           <div className="flex flex-col items-center gap-3.5 sm:flex-row sm:justify-center">

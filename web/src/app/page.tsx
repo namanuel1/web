@@ -21,15 +21,15 @@ export default function Home() {
         {/* Pricing */}
         <section id="pricing" className="relative py-28 md:py-36">
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#161C16] via-[#191f19] to-[#161C16]" />
-          <div className="relative mx-auto max-w-[1080px] px-6 md:px-10">
-            <div className="mx-auto mb-16 max-w-[480px] text-center">
-              <p className="mb-4 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
+          <div className="relative mx-auto max-w-[1080px] px-6 md:px-10 rel-stack-2x">
+            <div className="mx-auto max-w-[480px] text-center rel-stack-1x">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
                 Pricing
               </p>
-              <h2 className="mb-4 text-[2rem] font-semibold tracking-[-0.035em] text-white md:text-[2.75rem]">
+              <h2 className="text-[2rem] font-semibold tracking-[-0.01em] text-white md:text-[2.75rem]">
                 Start free. Build anything.
               </h2>
-              <p className="text-[15px] leading-[1.6] text-white/35">
+              <p className="text-[15px] leading-[1.3] text-white/35">
                 No credit card required. Upgrade as your workspace grows.
               </p>
             </div>

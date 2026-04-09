@@ -100,7 +100,7 @@ export function HowItWorks() {
             <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
               How it works
             </p>
-            <h2 className="text-[2rem] font-semibold tracking-[-0.035em] text-white md:text-[2.75rem]">
+            <h2 className="text-[2rem] font-semibold tracking-[-0.01em] text-white md:text-[2.75rem]">
               From idea to widget in seconds
             </h2>
           </div>

@@ -36,7 +36,11 @@ export function Navbar() {
         <div className="flex h-[60px] items-center justify-between">
           {/* Left: Logo + nav */}
           <div className="flex items-center gap-10">
-            <Link href="/" className="text-[19px] font-bold tracking-[-0.03em] text-[#E1CA96]">
+            <Link
+              href="/"
+              className="text-[22px] text-[#E1CA96]"
+              style={{ fontFamily: "var(--font-pacifico)" }}
+            >
               Modelitt
             </Link>
             <div className="hidden md:flex items-center gap-8">

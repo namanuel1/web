@@ -122,33 +122,35 @@ function PlanCard({
         </span>
       )}
 
-      {/* Plan name + price */}
-      <div className="mb-7">
-        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.25em] text-white/25">
-          {name}
-        </p>
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-[2.5rem] font-semibold tracking-[-0.03em] text-white md:text-[3rem]">
-            {price}
-          </span>
-          <span className="text-[15px] text-white/30">{period}</span>
+      <div className="rel-stack-2x">
+        {/* Plan name + price */}
+        <div className="rel-stack-1x">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-white/25">
+            {name}
+          </p>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[2.5rem] font-semibold tracking-[-0.03em] text-white md:text-[3rem]">
+              {price}
+            </span>
+            <span className="text-[15px] text-white/30">{period}</span>
+          </div>
         </div>
+
+        {/* Features */}
+        <ul className="space-y-4">
+          {features.map((feat) => (
+            <li key={feat} className="flex items-start gap-3 text-[14px] text-white/45">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E1CA96]/[0.08] ring-1 ring-[#E1CA96]/[0.1]">
+                <Check className="h-3 w-3 text-[#E1CA96]/80" />
+              </span>
+              {feat}
+            </li>
+          ))}
+        </ul>
       </div>
 
-      {/* Features */}
-      <ul className="mb-8 space-y-3">
-        {features.map((feat) => (
-          <li key={feat} className="flex items-start gap-3 text-[14px] text-white/45">
-            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E1CA96]/[0.08] ring-1 ring-[#E1CA96]/[0.1]">
-              <Check className="h-3 w-3 text-[#E1CA96]/80" />
-            </span>
-            {feat}
-          </li>
-        ))}
-      </ul>
-
       {/* CTA */}
-      <div className="mt-auto space-y-3">
+      <div className="mt-auto rel-stack-1x">
         <p className="text-[12px] text-white/20">
           {featured
             ? "Best value for teams shipping every week. 1-month free trial included."

@@ -71,20 +71,24 @@ const FeatureCard = memo(
         {/* Top accent line on hover */}
         <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-[#E1CA96]/25 to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
 
-        {/* Icon */}
-        <div className="mb-5 flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#E1CA96]/[0.07] ring-1 ring-[#E1CA96]/[0.08]">
-          <Icon className="h-[18px] w-[18px] text-[#E1CA96]/80" />
+        <div className="rel-stack-2x">
+          {/* Icon */}
+          <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#E1CA96]/[0.07] ring-1 ring-[#E1CA96]/[0.08]">
+            <Icon className="h-[18px] w-[18px] text-[#E1CA96]/80" />
+          </div>
+
+          <div className="rel-stack-1x">
+            {/* Title */}
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-white/90">
+              {feature.title}
+            </h3>
+
+            {/* Description */}
+            <p className="text-[14px] leading-[1.3] text-white/35">
+              {feature.description}
+            </p>
+          </div>
         </div>
-
-        {/* Title */}
-        <h3 className="mb-2 text-[15px] font-semibold tracking-[-0.01em] text-white/90">
-          {feature.title}
-        </h3>
-
-        {/* Description */}
-        <p className="text-[14px] leading-[1.65] text-white/35">
-          {feature.description}
-        </p>
       </div>
     );
   }
@@ -103,19 +107,19 @@ export function Features() {
       <div className="relative mx-auto max-w-[1080px] px-6 md:px-10">
         <div
           ref={ref}
-          className={`transition-all duration-700 ${
+          className={`rel-stack-2x transition-all duration-700 ${
             isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
           }`}
         >
           {/* Section header */}
-          <div className="mx-auto mb-16 max-w-[480px] text-center">
-            <p className="mb-4 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
+          <div className="mx-auto max-w-[480px] text-center rel-stack-1x">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
               The platform
             </p>
-            <h2 className="mb-4 text-[2rem] font-semibold tracking-[-0.035em] text-white md:text-[2.75rem]">
+            <h2 className="text-[2rem] font-semibold tracking-[-0.01em] text-white md:text-[2.75rem]">
               Your workspace. Your rules.
             </h2>
-            <p className="text-[15px] leading-[1.6] text-white/35">
+            <p className="text-[15px] leading-[1.3] text-white/35">
               AI that builds with you. Dynamic interfaces, live data, and workflows that adapt to what you need.
             </p>
           </div>

@@ -8,19 +8,19 @@ export function Footer() {
       <div className="mx-auto max-w-[1080px] px-6 md:px-10 py-16">
         <div className="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr]">
           {/* Brand */}
-          <div>
-            <h3 className="mb-3 text-[17px] font-semibold tracking-[-0.02em] text-[#E1CA96]">
+          <div className="rel-stack-1x">
+            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#E1CA96]">
               Modelitt
             </h3>
-            <p className="max-w-[280px] text-[13px] leading-[1.7] text-white/25">
+            <p className="max-w-[280px] text-[13px] leading-[1.3] text-white/25">
               Turn ideas into live dashboards with AI. Research, visualize,
               and share. No code required.
             </p>
           </div>
 
           {/* Product */}
-          <div>
-            <h4 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/20">
+          <div className="rel-stack-1x">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/20">
               Product
             </h4>
             <ul className="space-y-3 text-[13px]">
@@ -43,8 +43,8 @@ export function Footer() {
           </div>
 
           {/* Account */}
-          <div>
-            <h4 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/20">
+          <div className="rel-stack-1x">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/20">
               Account
             </h4>
             <ul className="space-y-3 text-[13px]">
