@@ -4,9 +4,9 @@ import { withRetry } from "./retry.js";
 import { getAnthropicTools, getToolByName } from "./tools.js";
 import type { SendEvent, WidgetDraft } from "./types.js";
 
-const MAX_TURNS = 10;
+const MAX_TURNS = 20;
 const MAX_NO_ACTION_REPAIRS = 2;
-const MODEL = "claude-sonnet-4-20250514";
+const MODEL = "claude-opus-4-6";
 const ANTHROPIC_TOOLS = getAnthropicTools();
 
 interface RunAgentLoopOptions {
@@ -27,6 +27,27 @@ function extractAssistantText(content: Anthropic.Messages.Message["content"]): s
     .map((block) => block.text)
     .join("\n")
     .trim();
+}
+
+function summarizeToolUse(name: string, input: Record<string, unknown>): string | null {
+  if (name === "web_search") {
+    const query = typeof input.query === "string" ? input.query.trim() : "";
+    return query ? `Searching the web for: ${query}` : "Searching the web...";
+  }
+
+  if (name === "fetch_url") {
+    const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+    if (!rawUrl) return "Checking a source...";
+    try {
+      const url = new URL(rawUrl);
+      const path = url.pathname === "/" ? "" : url.pathname;
+      return `Checking source: ${url.hostname}${path}`;
+    } catch {
+      return "Checking a source...";
+    }
+  }
+
+  return null;
 }
 
 function buildNoActionRepairPrompt(assistantText: string, hasResearched: boolean): string {
@@ -88,8 +109,8 @@ async function executeResearchTools(
       tool: toolBlock.name,
       toolUseId: toolBlock.id,
       readonly: tool.readonly,
+      summary: summarizeToolUse(toolBlock.name, parsed.value as Record<string, unknown>),
     });
-    send({ type: "chunk", text: `\nSearching: ${toolBlock.name}...` });
 
     try {
       const result = await tool.execute(parsed.value, { signal, send });
@@ -97,6 +118,7 @@ async function executeResearchTools(
         type: "tool_finished",
         tool: toolBlock.name,
         toolUseId: toolBlock.id,
+        summary: summarizeToolUse(toolBlock.name, parsed.value as Record<string, unknown>),
       });
       return {
         type: "tool_result" as const,
@@ -110,6 +132,7 @@ async function executeResearchTools(
         tool: toolBlock.name,
         toolUseId: toolBlock.id,
         error: message,
+        summary: summarizeToolUse(toolBlock.name, parsed.value as Record<string, unknown>),
       });
       return {
         type: "tool_result" as const,
@@ -161,10 +184,6 @@ export async function runAgentLoop({
           tool_choice: toolChoiceForTurn,
           messages,
         }, { signal });
-
-        stream.on("text", (text) => {
-          send({ type: "chunk", text });
-        });
 
         return stream.finalMessage();
       },
@@ -289,7 +308,6 @@ export async function runAgentLoop({
         } else {
           widgetResult = parsed.value as WidgetDraft;
           send({ type: "artifact_ready", turn: turn + 1 });
-          send({ type: "chunk", text: "\n\nBuilding widget..." });
           toolResults.push({
             type: "tool_result",
             tool_use_id: createWidgetBlocks[0].id,
@@ -339,10 +357,6 @@ export async function runAgentLoop({
             system: systemPrompt,
             messages,
           }, { signal });
-
-          stream.on("text", (text) => {
-            send({ type: "chunk", text });
-          });
 
           return stream.finalMessage();
         },

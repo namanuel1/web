@@ -71,7 +71,20 @@ type SavedWidgetsResponse = {
 };
 
 function appendThinkingLine(previous: string, nextLine: string): string {
-  return previous ? `${previous}\n${nextLine}` : nextLine;
+  const line = nextLine.trim();
+  if (!line) return previous;
+  const lastLine = previous.split("\n").pop()?.trim();
+  if (lastLine === line) return previous;
+  return previous ? `${previous}\n${line}` : line;
+}
+
+function getToolStatusMessage(tool: unknown, summary: unknown): string | null {
+  if (typeof summary === "string" && summary.trim()) {
+    return summary.trim();
+  }
+  if (tool === "web_search") return "Searching the web...";
+  if (tool === "fetch_url") return "Checking a source...";
+  return null;
 }
 
 function blurActiveEditor() {
@@ -889,7 +902,22 @@ export default function Dashboard({
           try { evt = JSON.parse(line.slice(6)); } catch { continue; }
 
           if (evt.type === "chunk") {
-            setThinking(prev => prev + evt.text);
+            continue;
+          } else if (evt.type === "research_phase_started") {
+            setThinking(prev => appendThinkingLine(prev, "Researching sources..."));
+          } else if (evt.type === "tool_started") {
+            const status = getToolStatusMessage(evt.tool, evt.summary);
+            if (status) {
+              setThinking(prev => appendThinkingLine(prev, status));
+            }
+          } else if (evt.type === "tool_failed") {
+            const status = getToolStatusMessage(evt.tool, evt.summary);
+            setThinking(prev => appendThinkingLine(
+              prev,
+              status ? `${status}. Failed.` : "Source check failed.",
+            ));
+          } else if (evt.type === "artifact_ready") {
+            setThinking(prev => appendThinkingLine(prev, "Building widget..."));
           } else if (evt.type === "suggestion") {
             setHasFailureState(true);
             setThinking(prev => appendThinkingLine(prev, evt.text));
