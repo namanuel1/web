@@ -1,5 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import type { Request, Response, NextFunction } from "express";
+import { shouldRequireEmailVerification } from "../lib/email-verification.js";
 
 export interface AuthUser {
   uid: string;
@@ -8,6 +9,7 @@ export interface AuthUser {
 
 interface VerifiedAuthUser extends AuthUser {
   emailVerified: boolean;
+  mustVerifyEmail: boolean;
 }
 
 type CachedTokenEntry = VerifiedAuthUser & {
@@ -40,6 +42,7 @@ function readCachedToken(token: string): VerifiedAuthUser | null {
     uid: cached.uid,
     email: cached.email,
     emailVerified: cached.emailVerified,
+    mustVerifyEmail: cached.mustVerifyEmail,
   };
 }
 
@@ -99,10 +102,18 @@ export async function verifyFirebaseBearerToken(
   }
 
   const decoded = await getAuth().verifyIdToken(token);
+  let mustVerifyEmail = false;
+
+  if (decoded.email_verified !== true && decoded.firebase.sign_in_provider === "password") {
+    const userRecord = await getAuth().getUser(decoded.uid);
+    mustVerifyEmail = shouldRequireEmailVerification(userRecord);
+  }
+
   const verifiedUser: VerifiedAuthUser = {
     uid: decoded.uid,
     email: decoded.email || null,
     emailVerified: decoded.email_verified === true,
+    mustVerifyEmail,
   };
 
   trimTokenCache();
@@ -122,8 +133,8 @@ export async function requireAuth(
   try {
     const decoded = await verifyFirebaseBearerToken(req.headers.authorization);
 
-    // Block unverified email/password users from all protected routes
-    if (!decoded.emailVerified) {
+    // Block post-rollout unverified email/password users from all protected routes.
+    if (decoded.mustVerifyEmail) {
       res.status(403).json({ error: "Email not verified" });
       return;
     }

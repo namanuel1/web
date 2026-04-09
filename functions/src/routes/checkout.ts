@@ -21,7 +21,7 @@ router.post("/create-checkout-session", async (req, res) => {
     let decoded: Awaited<ReturnType<typeof verifyFirebaseBearerToken>>;
     try {
       decoded = await verifyFirebaseBearerToken(req.headers.authorization);
-      if (!decoded.emailVerified) {
+      if (decoded.mustVerifyEmail) {
         return res.status(403).json({ success: false, error: "Email not verified" });
       }
     } catch (error) {
@@ -87,7 +87,7 @@ router.post("/create-portal-session", async (req, res) => {
     let decoded: Awaited<ReturnType<typeof verifyFirebaseBearerToken>>;
     try {
       decoded = await verifyFirebaseBearerToken(req.headers.authorization);
-      if (!decoded.emailVerified) {
+      if (decoded.mustVerifyEmail) {
         return res.status(403).json({ success: false, error: "Email not verified" });
       }
     } catch (error) {

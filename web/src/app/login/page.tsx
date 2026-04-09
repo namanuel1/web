@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth-store";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { getClientAuth } from "@/lib/firebase";
 import { clearCheckoutOrigin, rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
 import { categorizeAuthError, inferPlanTier } from "@/lib/analytics/events";
@@ -64,6 +65,14 @@ function LoginForm() {
         source_surface: "login_form",
       });
       await login(email, password);
+      if (shouldRequireEmailVerification(getClientAuth().currentUser)) {
+        trackEvent("login_complete", {
+          auth_method: "password",
+          plan_key: plan,
+        });
+        router.push("/verify-email");
+        return;
+      }
       trackEvent("login_complete", {
         auth_method: "password",
         plan_key: plan,

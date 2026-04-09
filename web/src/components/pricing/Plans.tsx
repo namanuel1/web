@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { getClientAuth } from "@/lib/firebase";
 import { rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
 import { inferPlanTier } from "@/lib/analytics/events";
@@ -82,7 +83,7 @@ function PlanCard({
       return;
     }
 
-    if (!user.emailVerified) {
+    if (shouldRequireEmailVerification(user)) {
       alert("Please verify your email address before subscribing.");
       return;
     }
