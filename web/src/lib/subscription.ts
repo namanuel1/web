@@ -35,7 +35,25 @@ export function checkAccess(subscription: UserSubscription | null): boolean {
   if (!subscription) return false;
   if (subscription.accessRevoked) return false;
   const status = subscription.subscriptionStatus;
-  return status === "active" || status === "trialing" || status === "past_due";
+  if (status === "active" || status === "trialing" || status === "past_due") {
+    return true;
+  }
+
+  return !!subscription.trialEnd && subscription.trialEnd.getTime() > Date.now();
+}
+
+export function getAccessMessage(subscription: UserSubscription | null): string {
+  if (checkAccess(subscription)) {
+    return "";
+  }
+
+  return subscription?.hasUsedTrial
+    ? "AI features require an active subscription."
+    : "Start your free trial to use AI features.";
+}
+
+export function getAccessCtaLabel(subscription: UserSubscription | null): string {
+  return subscription?.hasUsedTrial ? "View plans" : "Start free trial";
 }
 
 interface SubscriptionResponse {
@@ -66,15 +84,24 @@ export function useSubscription(userId: string | null) {
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    if (!userId) {
-      setSubscription(null);
-      setLoading(false);
-      return;
-    }
+    let cancelled = false;
 
-    setLoading(true);
-    apiGet<SubscriptionResponse>("/subscription")
-      .then((res) => {
+    void (async () => {
+      if (!userId) {
+        if (!cancelled) {
+          setSubscription(null);
+          setError(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const res = await apiGet<SubscriptionResponse>("/subscription");
+        if (cancelled) return;
+
         if (!res.subscription) {
           setSubscription(null);
         } else {
@@ -96,12 +123,20 @@ export function useSubscription(userId: string | null) {
           });
         }
         setError(null);
-      })
-      .catch((err) => {
+      } catch (err) {
+        if (cancelled) return;
         console.error("Error fetching subscription:", err);
         setError(err instanceof Error ? err : new Error("Unknown error"));
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   return { subscription, loading, error };

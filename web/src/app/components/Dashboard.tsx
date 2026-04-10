@@ -17,6 +17,12 @@ import {
   type DashboardMemory,
 } from "@/lib/dashboard-memory";
 import { resolveDashboardRequest, type ResolutionResult } from "@/lib/request-intent";
+import { useAuthStore } from "@/store/auth-store";
+import {
+  checkAccess,
+  getAccessMessage,
+  useSubscription,
+} from "@/lib/subscription";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -221,6 +227,8 @@ export default function Dashboard({
   initialCanvasInk,
   initialMemory,
 }: DashboardProps) {
+  const user = useAuthStore((s) => s.user);
+  const { subscription, loading: subscriptionLoading } = useSubscription(user?.uid || null);
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
   const [canvasInk, setCanvasInk] = useState<CanvasInkStroke[]>(initialCanvasInk || []);
@@ -254,6 +262,10 @@ export default function Dashboard({
   const ix = useRef<Ix>({ t: "none" });
   const inkGesture = useRef<{ pointerId: number; strokeId: string } | null>(null);
   const raf = useRef(0);
+  const hasAiAccess = checkAccess(subscription);
+  const aiAccessMessage = subscriptionLoading
+    ? "Checking your plan access. Try again in a moment."
+    : getAccessMessage(subscription);
 
   // Mirrors for stable callbacks
   const wRef = useRef(widgets);
@@ -669,7 +681,25 @@ export default function Dashboard({
     trackWorkspaceEngaged("text_annotation_create");
   }, []);
 
+  const ensureAiAccess = useCallback(() => {
+    if (subscriptionLoading) {
+      setError("Checking your plan access. Try again in a moment.");
+      return false;
+    }
+
+    if (!hasAiAccess) {
+      setError(getAccessMessage(subscription));
+      return false;
+    }
+
+    return true;
+  }, [hasAiAccess, subscription, subscriptionLoading]);
+
   const runTextEdit = useCallback(async (targetId: string, prompt: string) => {
+    if (!ensureAiAccess()) {
+      return;
+    }
+
     const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
     if (!target) {
       setError("I couldn't find that text annotation anymore.");
@@ -711,7 +741,7 @@ export default function Dashboard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ensureAiAccess]);
 
   const runTextLayoutEdit = useCallback((targetId: string, prompt: string) => {
     const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
@@ -1062,6 +1092,10 @@ export default function Dashboard({
   }, [dashboardId, editId, recordActivity, selId]);
 
   const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
+    if (!ensureAiAccess()) {
+      return;
+    }
+
     setThinking("");
     if (attachments.length > 0) {
       setThinking(`Attached ${attachments.length} file${attachments.length === 1 ? "" : "s"}.\n`);
@@ -1155,9 +1189,13 @@ export default function Dashboard({
       null,
       analyticsContext,
     );
-  }, [editId, runGeneration, runTextEdit, runTextLayoutEdit, selId]);
+  }, [editId, ensureAiAccess, runGeneration, runTextEdit, runTextLayoutEdit, selId]);
 
   const submitClarification = useCallback((answer: string, attachments: PromptAttachment[]) => {
+    if (!ensureAiAccess()) {
+      return;
+    }
+
     if (!clarification) return;
     trackEvent("prompt_clarification_submit", {
       has_attachments: attachments.length > 0,
@@ -1184,7 +1222,7 @@ export default function Dashboard({
       selectedContext: Boolean(clarification.widgetId),
       editingMode: "clarification",
     });
-  }, [clarification, runGeneration]);
+  }, [clarification, ensureAiAccess, runGeneration]);
 
   const saveWidgetForLater = useCallback(async (widgetId: string) => {
     if (savingWidgetId === widgetId) return;
@@ -1420,7 +1458,19 @@ export default function Dashboard({
         <div className="empty">
           <div className="empty-glow" />
           <div className="empty-title">Your canvas is empty</div>
-          <div className="empty-sub">Create widgets with AI to build your<br />financial research dashboard</div>
+          <div className="empty-sub">
+            {subscriptionLoading
+              ? "Checking your plan access..."
+              : hasAiAccess
+              ? "Create widgets with AI to build your"
+              : aiAccessMessage}
+            <br />
+            {subscriptionLoading
+              ? "This usually takes a moment."
+              : hasAiAccess
+              ? "financial research dashboard"
+              : "Open billing to unlock the prompt bar."}
+          </div>
           <div className="empty-keys">
             <span className="key">⌘K</span>
             <span style={{ color: "var(--white-muted)", fontSize: 12 }}>to create</span>
@@ -1666,6 +1716,10 @@ export default function Dashboard({
         selectedElementLabel={selectedElementLabel}
         onClearSelection={() => { setEditId(null); setSelId(null); }}
         clarificationQuestion={clarification?.question ?? null}
+        aiAccessEnabled={hasAiAccess}
+        aiAccessLoading={subscriptionLoading}
+        aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
+        hasUsedTrial={subscription?.hasUsedTrial ?? false}
       />
     </div>
   );

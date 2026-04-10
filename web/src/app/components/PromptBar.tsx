@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import PlanPicker from "@/components/billing/PlanPicker";
 import { trackEvent } from "@/lib/analytics/client";
 
 export type PromptAttachment = {
@@ -224,6 +225,10 @@ interface PromptBarProps {
   selectedElementLabel?: string | null;
   onClearSelection?: () => void;
   clarificationQuestion: string | null;
+  aiAccessEnabled: boolean;
+  aiAccessLoading: boolean;
+  aiAccessMessage: string | null;
+  hasUsedTrial: boolean;
 }
 
 export default function PromptBar({
@@ -239,6 +244,10 @@ export default function PromptBar({
   selectedElementLabel,
   onClearSelection,
   clarificationQuestion,
+  aiAccessEnabled,
+  aiAccessLoading,
+  aiAccessMessage,
+  hasUsedTrial,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -252,6 +261,8 @@ export default function PromptBar({
   const wrapRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const hasSelectedContext = Boolean(editingWidgetId || selectedElementLabel);
+  const aiLocked = !aiAccessLoading && !aiAccessEnabled;
+  const inputDisabled = isLoading || isReadingFiles || aiAccessLoading || aiLocked;
 
   const openCommandBar = useCallback((sourceSurface: "prompt_pill" | "keyboard_shortcut") => {
     if (!open) {
@@ -321,7 +332,7 @@ export default function PromptBar({
   }, [open, clarificationQuestion, editingWidgetId, isLoading]);
 
   const submit = () => {
-    if (!value.trim() || isLoading || isReadingFiles) return;
+    if (!value.trim() || inputDisabled) return;
     const nextAttachments = attachments;
     if (clarificationQuestion) {
       onClarificationSubmit(value.trim(), nextAttachments);
@@ -380,6 +391,11 @@ export default function PromptBar({
   const thinkingText = thinking
     ? thinking.slice(0, thinking.indexOf("{") === -1 ? thinking.length : thinking.indexOf("{")).trim()
     : "";
+  const pillLabel = aiAccessLoading
+    ? "Checking AI access..."
+    : aiLocked
+    ? "Unlock AI features"
+    : "Create widget...";
 
   if (!open) {
     return (
@@ -388,8 +404,8 @@ export default function PromptBar({
           <svg className="cmd-pill-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          Create widget...
-          <span className="key">⌘K</span>
+          {pillLabel}
+          {!aiLocked && !aiAccessLoading && <span className="key">⌘K</span>}
         </button>
       </div>
     );
@@ -434,113 +450,136 @@ export default function PromptBar({
         </div>
       )}
 
-      {/* Input bar */}
-      <div
-        className={`cmd-open ${isDragOver ? "cmd-open-drop" : ""}`}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (!isLoading) {
-            setIsDragOver(true);
-          }
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            setIsDragOver(false);
-          }
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setIsDragOver(false);
-          if (isLoading) return;
-          void addFiles(event.dataTransfer.files);
-        }}
-      >
-        {(editingWidgetId || selectedElementLabel) && (
-          <div className="cmd-edit-badge">
-            {editingWidgetId ? editingWidgetTitle : selectedElementLabel}
-            <button onClick={editingWidgetId ? onCancelEdit : onClearSelection}>&times;</button>
+      {aiLocked ? (
+        <div className="mt-2 w-[680px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border border-white/[0.06] bg-[#1e261e] shadow-[0_16px_48px_rgba(0,0,0,0.28)]">
+          <div className="border-b border-white/[0.04] px-5 py-4">
+            <p className="text-[14px] font-semibold text-white">AI access required</p>
+            <p className="mt-1 text-[12px] text-white/30">
+              {aiAccessMessage || "Choose a plan to unlock AI features from the dashboard."}
+            </p>
           </div>
-        )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="cmd-file-input"
-          onChange={(event) => {
-            void addFiles(event.target.files);
-          }}
-        />
-        <button
-          type="button"
-          className="cmd-attach"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isLoading || isReadingFiles}
-          title="Attach text files"
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21.44 11.05l-8.49 8.49a6 6 0 1 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.48-8.48" />
-          </svg>
-        </button>
-        {attachments.length > 0 && (
-          <div className="cmd-attachments">
-            {attachments.map((attachment) => (
-              <div key={attachment.id} className="cmd-attachment-chip">
-                <span className="cmd-attachment-name">{attachment.name}</span>
-                <span className="cmd-attachment-size">{formatFileSize(attachment.size)}</span>
-                <button
-                  type="button"
-                  className="cmd-attachment-remove"
-                  onClick={() => removeAttachment(attachment.id)}
-                  aria-label={`Remove ${attachment.name}`}
-                >
-                  &times;
-                </button>
+          <div className="px-5 py-5">
+            <PlanPicker
+              hasUsedTrial={hasUsedTrial}
+              checkoutOrigin="dashboard_gate"
+              sourceSurface="dashboard_plan_picker"
+              ctaName="dashboard_subscribe"
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Input bar */}
+          <div
+            className={`cmd-open ${isDragOver ? "cmd-open-drop" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              if (!inputDisabled) {
+                setIsDragOver(true);
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setIsDragOver(false);
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setIsDragOver(false);
+              if (inputDisabled) return;
+              void addFiles(event.dataTransfer.files);
+            }}
+          >
+            {(editingWidgetId || selectedElementLabel) && (
+              <div className="cmd-edit-badge">
+                {editingWidgetId ? editingWidgetTitle : selectedElementLabel}
+                <button onClick={editingWidgetId ? onCancelEdit : onClearSelection}>&times;</button>
               </div>
-            ))}
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="cmd-file-input"
+              onChange={(event) => {
+                void addFiles(event.target.files);
+              }}
+            />
+            <button
+              type="button"
+              className="cmd-attach"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={inputDisabled}
+              title="Attach text files"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21.44 11.05l-8.49 8.49a6 6 0 1 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.48-8.48" />
+              </svg>
+            </button>
+            {attachments.length > 0 && (
+              <div className="cmd-attachments">
+                {attachments.map((attachment) => (
+                  <div key={attachment.id} className="cmd-attachment-chip">
+                    <span className="cmd-attachment-name">{attachment.name}</span>
+                    <span className="cmd-attachment-size">{formatFileSize(attachment.size)}</span>
+                    <button
+                      type="button"
+                      className="cmd-attachment-remove"
+                      onClick={() => removeAttachment(attachment.id)}
+                      aria-label={`Remove ${attachment.name}`}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <input
+              ref={inputRef}
+              type="text"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); submit(); }
+                if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion) {
+                  if (expanded) setExpanded(false);
+                  else setOpen(false);
+                }
+              }}
+              placeholder={
+                aiAccessLoading
+                  ? "Checking your plan access..."
+                  : clarificationQuestion
+                  ? "Answer the clarification question..."
+                  : editingWidgetId
+                  ? "Describe changes..."
+                  : selectedElementLabel
+                  ? "Describe a new widget, or refer to the selected element..."
+                  : "Describe a widget... e.g. stock chart, news feed, weather"
+              }
+              className="cmd-input"
+              disabled={inputDisabled}
+              autoFocus
+            />
+            <button
+              onClick={submit}
+              onMouseDown={(e) => e.preventDefault()}
+              disabled={!value.trim() || inputDisabled}
+              className="cmd-go"
+            >
+              {isLoading ? (
+                <div className="cmd-spin" />
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+              )}
+            </button>
           </div>
-        )}
-        <input
-          ref={inputRef}
-          type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") { e.preventDefault(); submit(); }
-            if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion) {
-              if (expanded) setExpanded(false);
-              else setOpen(false);
-            }
-          }}
-          placeholder={
-            clarificationQuestion
-              ? "Answer the clarification question..."
-              : editingWidgetId
-              ? "Describe changes..."
-              : selectedElementLabel
-              ? "Describe a new widget, or refer to the selected element..."
-              : "Describe a widget... e.g. stock chart, news feed, weather"
-          }
-          className="cmd-input"
-          disabled={isLoading || isReadingFiles}
-          autoFocus
-        />
-        <button
-          onClick={submit}
-          onMouseDown={(e) => e.preventDefault()}
-          disabled={!value.trim() || isLoading || isReadingFiles}
-          className="cmd-go"
-        >
-          {isLoading ? (
-            <div className="cmd-spin" />
-          ) : (
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="5" y1="12" x2="19" y2="12" />
-              <polyline points="12 5 19 12 12 19" />
-            </svg>
-          )}
-        </button>
-      </div>
-      {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
+          {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
+        </>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import { requireAuth } from "./middleware/auth.js";
+import { requireAiAccess } from "./middleware/aiAccess.js";
 import dashboardRoutes from "./routes/dashboards.js";
 import generateRoutes from "./routes/generate.js";
 import resolveRequestRoutes from "./routes/resolveRequest.js";
@@ -75,8 +76,8 @@ app.use("/dashboards", dashboardRoutes);
 app.use("/saved-widgets", savedWidgetRoutes);
 
 // Widget generation (SSE streaming)
-app.use("/generate", writeLimiter, generateRoutes);
-app.use("/resolve-request", writeLimiter, resolveRequestRoutes);
-app.use("/text-edit", writeLimiter, textEditRoutes);
+app.use("/generate", writeLimiter, requireAiAccess, generateRoutes);
+app.use("/resolve-request", writeLimiter, requireAiAccess, resolveRequestRoutes);
+app.use("/text-edit", writeLimiter, requireAiAccess, textEditRoutes);
 
 export { app };
