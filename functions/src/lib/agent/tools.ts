@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AgentToolDefinition, ToolExecutionContext, WidgetDraft } from "./types.js";
 import { withRetry } from "./retry.js";
+import type { OpenAIChatTool } from "../openai.js";
 
 type SearchInput = {
   query: string;
@@ -815,7 +816,18 @@ export function getAnthropicTools(): Anthropic.Messages.Tool[] {
   return agentTools.map((tool) => ({
     name: tool.name,
     description: tool.description,
-    input_schema: tool.inputSchema,
+    input_schema: tool.inputSchema as Anthropic.Messages.Tool["input_schema"],
+  }));
+}
+
+export function getOpenAITools(): OpenAIChatTool[] {
+  return agentTools.map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+    },
   }));
 }
 

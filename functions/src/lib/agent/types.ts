@@ -1,10 +1,23 @@
-import type Anthropic from "@anthropic-ai/sdk";
-
 export type SendEvent = (event: Record<string, unknown>) => void;
 
 export interface ToolExecutionContext {
   signal: AbortSignal;
   send: SendEvent;
+}
+
+export interface JsonSchema {
+  type: string | string[];
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  enum?: Array<string | number | boolean | null>;
+  additionalProperties?: boolean;
+}
+
+export interface JsonObjectSchema extends JsonSchema {
+  type: "object";
+  properties: Record<string, JsonSchema>;
 }
 
 export type ToolValidationResult<T> =
@@ -14,12 +27,17 @@ export type ToolValidationResult<T> =
 export interface AgentToolDefinition<TInput extends object> {
   name: string;
   description: string;
-  inputSchema: Anthropic.Messages.Tool["input_schema"];
+  inputSchema: JsonObjectSchema;
   readonly: boolean;
   timeoutMs: number;
   maxResultChars: number;
   validate(input: Record<string, unknown>): ToolValidationResult<TInput>;
   execute(input: TInput, context: ToolExecutionContext): Promise<string>;
+}
+
+export interface AgentConversationMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
 export interface WidgetDraft {

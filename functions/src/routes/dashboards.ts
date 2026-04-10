@@ -22,6 +22,14 @@ const EMPTY_DASHBOARD_MEMORY = {
   recentActivity: [],
 };
 
+type PreviewWidget = {
+  id: string;
+  title: string;
+  description: string;
+  type: "react" | "html" | "text";
+  layout: { x: number; y: number; w: number; h: number };
+};
+
 function normalizeCanvasInk(input: unknown) {
   if (!Array.isArray(input)) return [];
 
@@ -77,6 +85,52 @@ function normalizeDashboardMemory(input: unknown) {
   };
 }
 
+function normalizePreviewWidgets(input: unknown): PreviewWidget[] {
+  if (!Array.isArray(input)) return [];
+
+  return input
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+
+      const candidate = item as Record<string, unknown>;
+      const layoutCandidate =
+        candidate.layout && typeof candidate.layout === "object"
+          ? (candidate.layout as Record<string, unknown>)
+          : null;
+
+      if (!layoutCandidate) return null;
+
+      const x = typeof layoutCandidate.x === "number" ? layoutCandidate.x : null;
+      const y = typeof layoutCandidate.y === "number" ? layoutCandidate.y : null;
+      const w = typeof layoutCandidate.w === "number" ? layoutCandidate.w : null;
+      const h = typeof layoutCandidate.h === "number" ? layoutCandidate.h : null;
+
+      if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) {
+        return null;
+      }
+
+      const type =
+        candidate.type === "html" || candidate.type === "text" || candidate.type === "react"
+          ? candidate.type
+          : "react";
+
+      return {
+        id: typeof candidate.id === "string" ? candidate.id : `preview_${x}_${y}_${w}_${h}`,
+        title: typeof candidate.title === "string" && candidate.title.trim() ? candidate.title.trim() : "Untitled widget",
+        description: typeof candidate.description === "string" ? candidate.description.trim() : "",
+        type,
+        layout: { x, y, w, h },
+      };
+    })
+    .filter((item): item is PreviewWidget => item !== null)
+    .sort((a, b) => {
+      if (a.layout.y !== b.layout.y) return a.layout.y - b.layout.y;
+      if (a.layout.x !== b.layout.x) return a.layout.x - b.layout.x;
+      return b.layout.w * b.layout.h - a.layout.w * a.layout.h;
+    })
+    .slice(0, 12);
+}
+
 /** Fetch a dashboard and verify the caller owns it. */
 async function getOwnedDashboard(uid: string, id: string) {
   const ref = dashboards().doc(id);
@@ -97,6 +151,7 @@ router.get("/", async (req, res) => {
     id: d.id,
     name: d.data().name,
     widgetCount: (d.data().widgets || []).length,
+    previewWidgets: normalizePreviewWidgets(d.data().widgets),
     createdAt: d.data().createdAt,
     updatedAt: d.data().updatedAt,
   }));

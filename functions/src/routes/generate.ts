@@ -2,16 +2,15 @@ import { Router } from "express";
 import "../middleware/auth.js";
 import { buildSystemPrompt } from "../lib/agent/systemPrompt.js";
 import { transpileAndValidate } from "../lib/agent/transpile.js";
-import { runAgentLoop } from "../lib/agent/runtime.js";
-import type Anthropic from "@anthropic-ai/sdk";
+import { runAgentLoop, type AgentConversationMessage } from "../lib/agent/runtime.js";
 
 const router = Router();
 const STREAM_CHUNK_FLUSH_MS = 32;
 const STREAM_CHUNK_MAX_BUFFER = 1024;
 
-function normalizeMessages(input: unknown): Anthropic.Messages.MessageParam[] | undefined {
+function normalizeMessages(input: unknown): AgentConversationMessage[] | undefined {
   if (!Array.isArray(input)) return undefined;
-  const messages: Anthropic.Messages.MessageParam[] = [];
+  const messages: AgentConversationMessage[] = [];
   for (const item of input) {
     if (
       typeof item === "object" &&

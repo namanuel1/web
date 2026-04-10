@@ -247,8 +247,10 @@ export default function Dashboard({
   const [savingWidgetId, setSavingWidgetId] = useState<string | null>(null);
   const [deletingSavedWidgetId, setDeletingSavedWidgetId] = useState<string | null>(null);
   const [inkTool, setInkTool] = useState<InkTool>("select");
-  const [isDrawing, setIsDrawing] = useState(false);
+  const [, setIsDrawing] = useState(false);
+  const [toolbarOpen, setToolbarOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const inkControlsRef = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
   const inkGesture = useRef<{ pointerId: number; strokeId: string } | null>(null);
   const raf = useRef(0);
@@ -285,6 +287,31 @@ export default function Dashboard({
   useEffect(() => {
     void loadSavedWidgets();
   }, [loadSavedWidgets]);
+
+  useEffect(() => {
+    if (!toolbarOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (!inkControlsRef.current?.contains(target)) {
+        setToolbarOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setToolbarOpen(false);
+      }
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [toolbarOpen]);
 
   // Save to API (debounced) + localStorage write-through cache
   const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1289,7 +1316,6 @@ export default function Dashboard({
       ? "Selected text annotation"
       : `Selected ${selectedElement.title}`
     : null;
-
   return (
     <div
       ref={ref}
@@ -1449,107 +1475,126 @@ export default function Dashboard({
         </button>
       </div>
 
-      <div className="ink-controls" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        ref={inkControlsRef}
+        className="ink-controls"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <button
-          className={`ink-btn ${inkTool === "select" ? "ink-btn-active" : ""}`}
-          onClick={() => {
-            endInkStroke();
-            if (inkTool !== "select") {
-              trackEvent("canvas_tool_change", {
-                tool_name: "select",
-                previous_tool_name: inkTool,
+          type="button"
+          className={`ink-toggle ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
+          onClick={() => setToolbarOpen((open) => !open)}
+          aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
+          aria-expanded={toolbarOpen}
+          aria-controls="canvas-tools-panel"
+        >
+          <span className="ink-toggle-copy">
+            <span className="ink-toggle-value">Tools</span>
+          </span>
+          <span className="ink-toggle-chevron" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
+        </button>
+
+        <div
+          id="canvas-tools-panel"
+          className={`ink-panel ${toolbarOpen ? "ink-panel-open" : ""}`}
+          aria-hidden={!toolbarOpen}
+        >
+          <button
+            type="button"
+            className={`ink-tool-item ${inkTool === "select" ? "ink-tool-item-active" : ""}`}
+            onClick={() => {
+              endInkStroke();
+              if (inkTool !== "select") {
+                trackEvent("canvas_tool_change", {
+                  tool_name: "select",
+                  previous_tool_name: inkTool,
+                });
+              }
+              setInkTool("select");
+            }}
+            aria-label="Selection mode"
+          >
+            <span className="ink-tool-copy">
+              <span className="ink-tool-label">Select</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`ink-tool-item ${inkTool === "pen" ? "ink-tool-item-active" : ""}`}
+            onClick={() => {
+              if (inkTool !== "pen") {
+                trackEvent("canvas_tool_change", {
+                  tool_name: "pen",
+                  previous_tool_name: inkTool,
+                });
+              }
+              setInkTool("pen");
+              setSelId(null);
+              setEditId(null);
+              blurActiveEditor();
+            }}
+            aria-label="Pen mode"
+          >
+            <span className="ink-tool-copy">
+              <span className="ink-tool-label">Pen</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ink-tool-item"
+            onClick={() => {
+              endInkStroke();
+              setInkTool("select");
+              createTextWidget();
+              setToolbarOpen(false);
+            }}
+            aria-label="Text annotation"
+          >
+            <span className="ink-tool-copy">
+              <span className="ink-tool-label">Text</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ink-tool-item"
+            onClick={() => {
+              endInkStroke();
+              setInkTool("select");
+              setSavedWidgetsOpen(true);
+              setToolbarOpen(false);
+              trackEvent("saved_widgets_open", {
+                saved_widget_count: savedWidgets.length,
               });
-            }
-            setInkTool("select");
-          }}
-          title="Selection mode"
-          aria-label="Selection mode"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M4 3l7.5 17 2.5-6.5L20.5 11z" />
-          </svg>
-        </button>
-        <button
-          className={`ink-btn ${inkTool === "pen" ? "ink-btn-active" : ""}`}
-          onClick={() => {
-            if (inkTool !== "pen") {
-              trackEvent("canvas_tool_change", {
-                tool_name: "pen",
-                previous_tool_name: inkTool,
-              });
-            }
-            setInkTool("pen");
-            setSelId(null);
-            setEditId(null);
-            blurActiveEditor();
-          }}
-          title="Pen mode"
-          aria-label="Pen mode"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z" />
-          </svg>
-        </button>
-        <button
-          className="ink-btn"
-          onClick={() => {
-            endInkStroke();
-            if (canvasInk.length > 0) {
-              trackEvent("canvas_drawing_clear", {
-                stroke_count: canvasInk.length,
-              });
-            }
-            setCanvasInk([]);
-          }}
-          title="Clear drawing"
-          aria-label="Clear drawing"
-          disabled={canvasInk.length === 0}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 6h18" />
-            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-          </svg>
-        </button>
-        <div className="ink-divider" />
-        <button
-          className="ink-btn"
-          onClick={() => {
-            endInkStroke();
-            setInkTool("select");
-            createTextWidget();
-          }}
-          title="Text annotation"
-          aria-label="Text annotation"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 6h16" />
-            <path d="M12 6v12" />
-            <path d="M8 18h8" />
-          </svg>
-        </button>
-        <button
-          className="ink-btn"
-          onClick={() => {
-            endInkStroke();
-            setInkTool("select");
-            setSavedWidgetsOpen(true);
-            trackEvent("saved_widgets_open", {
-              saved_widget_count: savedWidgets.length,
-            });
-          }}
-          title="Saved widgets"
-          aria-label="Saved widgets"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-            <polyline points="17 21 17 13 7 13 7 21" />
-            <polyline points="7 3 7 8 15 8" />
-          </svg>
-        </button>
-        <div className="ink-status">
-          {inkTool === "pen" ? (isDrawing ? "Drawing" : "Pen on") : "Select"}
+            }}
+            aria-label="Saved widgets"
+          >
+            <span className="ink-tool-copy">
+              <span className="ink-tool-label">Saved</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ink-tool-item"
+            onClick={() => {
+              endInkStroke();
+              if (canvasInk.length > 0) {
+                trackEvent("canvas_drawing_clear", {
+                  stroke_count: canvasInk.length,
+                });
+              }
+              setCanvasInk([]);
+            }}
+            aria-label="Clear drawing"
+            disabled={canvasInk.length === 0}
+          >
+            <span className="ink-tool-copy">
+              <span className="ink-tool-label">Clear</span>
+            </span>
+          </button>
         </div>
       </div>
 

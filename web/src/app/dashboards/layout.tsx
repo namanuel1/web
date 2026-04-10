@@ -1,7 +1,11 @@
+import { DashboardTransitionProvider } from "./components/DashboardTransitionProvider";
+
 export default function DashboardsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ fontFamily: "var(--font-lora)" }}>
-      {children}
-    </div>
+    <DashboardTransitionProvider>
+      <div style={{ fontFamily: "var(--font-lora)" }}>
+        {children}
+      </div>
+    </DashboardTransitionProvider>
   );
 }

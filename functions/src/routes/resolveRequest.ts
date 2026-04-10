@@ -1,11 +1,12 @@
 import { Router } from "express";
 import Anthropic from "@anthropic-ai/sdk";
+import { getAiModel, getAiProvider } from "../lib/aiProvider.js";
 import { getAnthropicClient } from "../lib/anthropic.js";
 import type { DashboardContextPayload } from "../lib/agent/dashboardContext.js";
 import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.js";
+import { createOpenAIChatCompletion, type OpenAIChatTool } from "../lib/openai.js";
 
 const router = Router();
-const MODEL = process.env.INTENT_RESOLVER_MODEL || "claude-4-5-haiku-latest";
 
 type ResolveAction =
   | "create_new"
@@ -18,6 +19,34 @@ type ResolveResponse =
   | { action: "create_new" }
   | { action: "ask_click"; reason: string }
   | { action: "edit_widget" | "edit_text" | "edit_text_layout"; targetId: string };
+
+const OPENAI_RESOLVE_TOOL: OpenAIChatTool = {
+  type: "function",
+  function: {
+    name: "resolve_request",
+    description: "Resolve the user's dashboard request into a single action.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["create_new", "edit_widget", "edit_text", "edit_text_layout", "ask_click"],
+          description: "The action the user wants to take.",
+        },
+        targetId: {
+          type: "string",
+          description: "Canvas element id for edit actions.",
+        },
+        reason: {
+          type: "string",
+          description: "Short explanation when the action is ask_click.",
+        },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+};
 
 function isDashboardContextPayload(input: unknown): input is DashboardContextPayload {
   return !!input && typeof input === "object" && Array.isArray((input as DashboardContextPayload).items);
@@ -34,6 +63,19 @@ function extractTextContent(response: Anthropic.Messages.Message): string {
 function stripCodeFence(text: string): string {
   const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return fenced ? fenced[1].trim() : text;
+}
+
+function extractOpenAIToolArgs(response: Awaited<ReturnType<typeof createOpenAIChatCompletion>>): unknown {
+  const toolCall = response.choices[0]?.message.tool_calls?.[0];
+  if (!toolCall) {
+    throw new Error("Request resolver did not return a tool call");
+  }
+
+  try {
+    return JSON.parse(toolCall.function.arguments);
+  } catch {
+    throw new Error("Request resolver returned invalid tool arguments");
+  }
 }
 
 function formatElementCandidates(context: DashboardContextPayload): string {
@@ -138,52 +180,72 @@ router.post("/", async (req, res) => {
   }
 
   try {
-    const client = getAnthropicClient();
+    const provider = getAiProvider();
+    const systemPrompt =
+      "You are an intent resolver for a dashboard canvas builder.\n" +
+      "Your only job is to decide what the user wants to do with the current dashboard context.\n\n" +
+      "Allowed actions:\n" +
+      '- {"action":"create_new"}\n' +
+      '- {"action":"edit_widget","targetId":"..."}\n' +
+      '- {"action":"edit_text","targetId":"..."}\n' +
+      '- {"action":"edit_text_layout","targetId":"..."}\n' +
+      '- {"action":"ask_click","reason":"..."}\n\n' +
+      "Rules:\n" +
+      "- Use the user's wording first, then use canvas context to resolve references.\n" +
+      "- Treat a selected element as a hint, not a command. Do not override explicit language just because something is selected.\n" +
+      "- If the user clearly wants a new widget, return create_new.\n" +
+      "- If the user clearly refers to an existing widget, return edit_widget.\n" +
+      "- If the user clearly refers to an existing text annotation and wants wording changed, return edit_text.\n" +
+      "- If the user clearly refers to an existing text annotation and wants position or box size changed, return edit_text_layout.\n" +
+      "- If there is ambiguity, weak evidence, or multiple plausible targets, return ask_click.\n" +
+      "- Never invent a targetId. It must match one of the provided element ids exactly.\n\n" +
+      "Current dashboard state:\n" +
+      formatDashboardContextForPrompt(dashboardContext);
+    const userPrompt =
+      `User request:\n${prompt}\n\n` +
+      `Selected element hint: ${typeof selectedId === "string" && selectedId.trim() ? selectedId.trim() : "none"}\n\n` +
+      "Candidate elements:\n" +
+      formatElementCandidates(dashboardContext);
 
-    const response = await client.messages.create({
-      model: MODEL,
-      max_tokens: 250,
-      system:
-        "You are an intent resolver for a dashboard canvas builder.\n" +
-        "Your only job is to decide what the user wants to do with the current dashboard context.\n" +
-        "Return JSON only. No markdown, no prose, no code fences.\n\n" +
-        "Allowed actions:\n" +
-        '- {"action":"create_new"}\n' +
-        '- {"action":"edit_widget","targetId":"..."}\n' +
-        '- {"action":"edit_text","targetId":"..."}\n' +
-        '- {"action":"edit_text_layout","targetId":"..."}\n' +
-        '- {"action":"ask_click","reason":"..."}\n\n' +
-        "Rules:\n" +
-        "- Use the user's wording first, then use canvas context to resolve references.\n" +
-        "- Treat a selected element as a hint, not a command. Do not override explicit language just because something is selected.\n" +
-        "- If the user clearly wants a new widget, return create_new.\n" +
-        "- If the user clearly refers to an existing widget, return edit_widget.\n" +
-        "- If the user clearly refers to an existing text annotation and wants wording changed, return edit_text.\n" +
-        "- If the user clearly refers to an existing text annotation and wants position or box size changed, return edit_text_layout.\n" +
-        "- If there is ambiguity, weak evidence, or multiple plausible targets, return ask_click.\n" +
-        "- Never invent a targetId. It must match one of the provided element ids exactly.\n\n" +
-        "Current dashboard state:\n" +
-        formatDashboardContextForPrompt(dashboardContext),
-      messages: [
-        {
-          role: "user",
-          content:
-            `User request:\n${prompt}\n\n` +
-            `Selected element hint: ${typeof selectedId === "string" && selectedId.trim() ? selectedId.trim() : "none"}\n\n` +
-            "Candidate elements:\n" +
-            formatElementCandidates(dashboardContext),
-        },
-      ],
-    });
-
-    const raw = stripCodeFence(extractTextContent(response));
     let parsed: unknown = null;
 
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      res.status(502).json({ error: "Request resolver returned invalid JSON" });
-      return;
+    if (provider === "openai") {
+      const response = await createOpenAIChatCompletion({
+        model: getAiModel("openai", "intent_resolver"),
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        tools: [OPENAI_RESOLVE_TOOL],
+        tool_choice: {
+          type: "function",
+          function: { name: "resolve_request" },
+        },
+        parallel_tool_calls: false,
+      });
+
+      parsed = extractOpenAIToolArgs(response);
+    } else {
+      const client = getAnthropicClient();
+      const response = await client.messages.create({
+        model: getAiModel("anthropic", "intent_resolver"),
+        max_tokens: 250,
+        system: `${systemPrompt}\n\nReturn JSON only. No markdown, no prose, no code fences.`,
+        messages: [
+          {
+            role: "user",
+            content: userPrompt,
+          },
+        ],
+      });
+
+      const raw = stripCodeFence(extractTextContent(response));
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        res.status(502).json({ error: "Request resolver returned invalid JSON" });
+        return;
+      }
     }
 
     res.json(normalizeResponse(parsed, dashboardContext));

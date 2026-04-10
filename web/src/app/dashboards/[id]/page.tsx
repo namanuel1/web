@@ -7,6 +7,7 @@ import { apiGet } from "@/lib/api-client";
 import Dashboard from "@/app/components/Dashboard";
 import type { WidgetData } from "@/app/components/Widget";
 import type { DashboardMemory } from "@/lib/dashboard-memory";
+import { useDashboardTransition } from "@/app/dashboards/components/DashboardTransitionProvider";
 
 interface CanvasInkStroke {
   id: string;
@@ -28,8 +29,13 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   const { id } = use(params);
   const router = useRouter();
   const { user, loading: authLoading } = useAuthStore();
+  const { registerDashboardDestination, markDashboardReady, getDashboardEntryStage } = useDashboardTransition();
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    registerDashboardDestination(id);
+  }, [id, registerDashboardDestination]);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -39,9 +45,24 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
       .catch((e) => setError(e.message));
   }, [id, user, authLoading]);
 
+  useEffect(() => {
+    if (!data && !error) return;
+    markDashboardReady(id);
+  }, [data, error, id, markDashboardReady]);
+
+  const entryStage = getDashboardEntryStage(id);
+  const contentStyle = {
+    opacity: entryStage === "hidden" ? 0 : 1,
+    transform: entryStage === "hidden" ? "scale(1.03)" : "scale(1)",
+    filter: entryStage === "hidden" ? "blur(18px)" : "blur(0px)",
+    pointerEvents: entryStage === "hidden" ? "none" as const : "auto" as const,
+    transition:
+      "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.18, 0.84, 0.22, 1), filter 360ms ease",
+  };
+
   if (authLoading || (!data && !error)) {
     return (
-      <div className="canvas" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "var(--white-muted)", fontSize: 14 }}>
+      <div className="canvas" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "var(--white-muted)", fontSize: 14, ...contentStyle }}>
         Loading dashboard...
       </div>
     );
@@ -49,7 +70,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
 
   if (error) {
     return (
-      <div className="canvas" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, color: "var(--white-muted)", fontSize: 14 }}>
+      <div className="canvas" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, color: "var(--white-muted)", fontSize: 14, ...contentStyle }}>
         <p>Failed to load dashboard: {error}</p>
         <button className="rounded-lg border border-white/[0.08] bg-transparent px-4 py-2 text-[12px] text-white/50 cursor-pointer transition-colors hover:border-white/[0.15] hover:text-white/80" onClick={() => router.push("/dashboards")}>
           Back to dashboards
@@ -59,7 +80,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   }
 
   return (
-    <>
+    <div style={contentStyle}>
       <button
         onClick={() => router.push("/dashboards")}
         style={{
@@ -79,6 +100,6 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         initialCanvasInk={data!.canvasInk || []}
         initialMemory={data!.memory}
       />
-    </>
+    </div>
   );
 }

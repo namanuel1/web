@@ -7,19 +7,18 @@ import { bucketDashboardCount, bucketWidgetCount } from "@/lib/analytics/events"
 import { useAuthStore } from "@/store/auth-store";
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api-client";
 import { migrateLocalStorage } from "@/lib/migrate-local";
+import DashboardPreviewSurface, {
+  type DashboardPreviewWidget,
+} from "@/app/dashboards/components/DashboardPreviewSurface";
+import { useDashboardTransition } from "@/app/dashboards/components/DashboardTransitionProvider";
 
 interface DashboardMeta {
   id: string;
   name: string;
   widgetCount: number;
+  previewWidgets?: DashboardPreviewWidget[];
   createdAt: unknown;
   updatedAt: unknown;
-}
-
-interface PreviewBlock {
-  w: number;
-  h: number;
-  opacity: number;
 }
 
 function parseDateValue(value: unknown): Date | null {
@@ -69,64 +68,30 @@ function timeAgo(dateValue: unknown): string {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function buildPreviewBlocks(count: number, id: string): PreviewBlock[] {
-  let seed = 0;
-  for (let i = 0; i < id.length; i++) seed = ((seed << 5) - seed + id.charCodeAt(i)) | 0;
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => reject(new Error(message)), ms);
 
-  const nextRandom = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  const shown = Math.min(count, 6);
-  return Array.from({ length: shown }, () => ({
-    w: 18 + Math.floor(nextRandom() * 28),
-    h: 10 + Math.floor(nextRandom() * 16),
-    opacity: 0.15 + nextRandom() * 0.25,
-  }));
-}
-
-function MiniPreview({ count, id }: { count: number; id: string }) {
-  if (count === 0) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <div className="flex flex-col items-center gap-1.5">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" className="text-white/[0.06]">
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-            <line x1="12" y1="8" x2="12" y2="16" />
-            <line x1="8" y1="12" x2="16" y2="12" />
-          </svg>
-          <span className="text-[9px] font-medium tracking-wider uppercase text-white/[0.08]">Empty</span>
-        </div>
-      </div>
+    promise.then(
+      (value) => {
+        window.clearTimeout(timeoutId);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timeoutId);
+        reject(error);
+      },
     );
-  }
-
-  const blocks = buildPreviewBlocks(count, id);
-
-  return (
-    <div className="flex h-full items-center justify-center gap-1.5 px-3">
-      <div className="flex flex-wrap items-center justify-center gap-1">
-        {blocks.map((b, i) => (
-          <div
-            key={i}
-            className="rounded-[3px] bg-[#E1CA96] ring-1 ring-[#E1CA96]/[0.06]"
-            style={{ width: b.w, height: b.h, opacity: b.opacity }}
-          />
-        ))}
-      </div>
-      {count > 6 && (
-        <span className="ml-1 text-[9px] font-medium text-white/[0.12]">+{count - 6}</span>
-      )}
-    </div>
-  );
+  });
 }
 
 export default function DashboardsPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuthStore();
+  const { beginDashboardEntry, isSourceDashboardActive } = useDashboardTransition();
   const [dashboards, setDashboards] = useState<DashboardMeta[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -134,35 +99,57 @@ export default function DashboardsPage() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const fetchDashboards = useCallback(async () => {
-    try {
-      const data = await apiGet<{ dashboards: DashboardMeta[] }>("/dashboards");
-      setDashboards(data.dashboards);
-      trackEvent("dashboard_list_view", {
-        dashboard_count: data.dashboards.length,
-        dashboard_count_bucket: bucketDashboardCount(data.dashboards.length),
-      });
-    } catch (e) {
-      console.error("Failed to load dashboards:", e);
-    } finally {
-      setLoading(false);
-    }
+    const data = await apiGet<{ dashboards: DashboardMeta[] }>("/dashboards");
+    setDashboards(data.dashboards);
+    trackEvent("dashboard_list_view", {
+      dashboard_count: data.dashboards.length,
+      dashboard_count_bucket: bucketDashboardCount(data.dashboards.length),
+    });
   }, []);
 
-  useEffect(() => {
-    if (!authLoading && user) {
-      migrateLocalStorage()
-        .then((migratedId) => {
-          if (migratedId) {
-            trackEvent("dashboard_open", {
-              source_surface: "local_storage_migration",
-            });
-            router.push(`/dashboards/${migratedId}`);
-          }
-          else fetchDashboards();
-        })
-        .catch(() => fetchDashboards());
+  const loadDashboards = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      setLoadError(null);
+      router.replace("/login");
+      return;
     }
-  }, [authLoading, user, fetchDashboards, router]);
+
+    setLoading(true);
+    setLoadError(null);
+
+    try {
+      const migratedId = await withTimeout(
+        migrateLocalStorage(),
+        8000,
+        "Dashboard bootstrap timed out before the list could load.",
+      );
+
+      if (migratedId) {
+        trackEvent("dashboard_open", {
+          source_surface: "local_storage_migration",
+        });
+        router.push(`/dashboards/${migratedId}`);
+        return;
+      }
+
+      await withTimeout(
+        fetchDashboards(),
+        8000,
+        "Dashboards request timed out. Check the deployed API and auth config.",
+      );
+      setLoading(false);
+    } catch (e) {
+      console.error("Failed to load dashboards:", e);
+      setLoadError(e instanceof Error ? e.message : "Failed to load dashboards");
+      setLoading(false);
+    }
+  }, [fetchDashboards, router, user]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    void loadDashboards();
+  }, [authLoading, loadDashboards]);
 
   useEffect(() => {
     if (!menuId) return;
@@ -226,12 +213,68 @@ export default function DashboardsPage() {
     setRenamingId(null);
   }
 
+  function openDashboard(
+    dashboard: DashboardMeta,
+    element: HTMLDivElement,
+    sourceSurface: "dashboard_card" | "local_storage_migration" = "dashboard_card",
+  ) {
+    if (sourceSurface === "dashboard_card") {
+      beginDashboardEntry({
+        dashboardId: dashboard.id,
+        name: dashboard.name,
+        widgetCount: dashboard.widgetCount,
+        previewWidgets: dashboard.previewWidgets || [],
+        sourceRect: element.getBoundingClientRect(),
+      });
+    }
+
+    trackEvent("dashboard_open", {
+      source_surface: sourceSurface,
+      widget_count_bucket: bucketWidgetCount(dashboard.widgetCount),
+    });
+    router.push(`/dashboards/${dashboard.id}`);
+  }
+
   if (authLoading || loading) {
     return (
       <div className="flex min-h-screen items-center justify-center" style={{ backgroundColor: "var(--black)" }}>
         <div className="flex items-center gap-3 text-[13px] text-white/25">
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/[0.06] border-t-[#E1CA96]/40" />
           Loading dashboards
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div
+        className="relative min-h-screen overflow-hidden"
+        style={{
+          backgroundColor: "var(--black)",
+          backgroundImage:
+            "linear-gradient(180deg, rgb(var(--surface-rgb)) 0%, rgba(var(--surface-rgb), 0.95) 18%, rgba(var(--surface-rgb), 0.72) 38%, rgba(var(--black-rgb), 0.92) 72%, rgb(var(--black-rgb)) 100%)",
+        }}
+      >
+        <div className="flex min-h-screen items-center justify-center px-6">
+          <div className="max-w-[420px] rounded-3xl border border-white/[0.06] bg-white/[0.02] p-8 text-center shadow-[0_24px_72px_rgba(0,0,0,0.35)]">
+            <div className="mb-3 text-[15px] font-semibold text-white/78">Dashboards failed to load</div>
+            <p className="mb-6 text-[13px] leading-[1.45] text-white/[0.28]">{loadError}</p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                className="rounded-xl bg-[#E1CA96] px-4 py-2 text-[13px] font-semibold text-[#111] transition-all duration-200 hover:brightness-[1.04] cursor-pointer"
+                onClick={() => void loadDashboards()}
+              >
+                Retry
+              </button>
+              <button
+                className="rounded-xl border border-white/[0.08] bg-transparent px-4 py-2 text-[13px] font-medium text-white/48 transition-all duration-200 hover:border-white/[0.14] hover:text-white/72 cursor-pointer"
+                onClick={() => router.push("/dashboards/settings")}
+              >
+                Settings
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -348,19 +391,17 @@ export default function DashboardsPage() {
                 <div
                   key={d.id}
                   className="group relative flex flex-col rounded-2xl border border-white/[0.05] transition-all duration-300 cursor-pointer hover:border-white/[0.1] hover:shadow-[0_12px_48px_-8px_rgba(0,0,0,0.4),0_0_0_1px_rgba(225,202,150,0.04)]"
-                  style={{ backgroundColor: "rgba(var(--surface-rgb), 0.72)" }}
-                  onClick={() => {
-                    trackEvent("dashboard_open", {
-                      source_surface: "dashboard_card",
-                      widget_count_bucket: bucketWidgetCount(d.widgetCount),
-                    });
-                    router.push(`/dashboards/${d.id}`);
+                  style={{
+                    backgroundColor: "rgba(var(--surface-rgb), 0.72)",
+                    opacity: isSourceDashboardActive(d.id) ? 0 : 1,
+                    transform: isSourceDashboardActive(d.id) ? "scale(0.985)" : undefined,
                   }}
+                  onClick={(event) => openDashboard(d, event.currentTarget, "dashboard_card")}
                 >
                   {/* Preview — overflows into info area via gradient */}
-                  <div className="relative h-[130px]">
-                    <div className="absolute inset-0 rounded-t-2xl overflow-hidden" style={{ backgroundColor: "rgba(var(--black-rgb), 0.55)" }}>
-                      <MiniPreview count={d.widgetCount} id={d.id} />
+                  <div className="relative h-[150px]">
+                    <div className="absolute inset-0 overflow-hidden rounded-t-2xl" style={{ backgroundColor: "rgba(35, 44, 35, 0.96)" }}>
+                      <DashboardPreviewSurface count={d.widgetCount} widgets={d.previewWidgets || []} />
                     </div>
                     <div
                       className="absolute bottom-0 left-0 right-0 h-[50px]"
