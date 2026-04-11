@@ -1433,20 +1433,22 @@ html:has(.canvas) body {
 }
 
 .preferences-shell {
+  --preferences-border: rgba(225, 202, 150, .08);
+  --preferences-border-strong: rgba(255, 255, 255, .12);
+  --preferences-surface-strong: rgba(18, 23, 18, .94);
+  --preferences-hover: rgba(225, 202, 150, .05);
+  --preferences-active: rgba(225, 202, 150, .08);
   display: flex;
   width: 100%;
   max-height: min(74vh, 760px);
   overflow: hidden;
-  border: 1px solid rgba(225, 202, 150, .12);
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at top right, rgba(225, 202, 150, .08), transparent 28%),
-    rgba(18, 23, 18, .98);
-  backdrop-filter: blur(24px) saturate(1.2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid var(--preferences-border);
+  border-radius: 18px;
+  background: var(--preferences-surface-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   box-shadow:
-    0 24px 72px rgba(0, 0, 0, .44),
-    0 0 60px rgba(225, 202, 150, .05),
+    0 16px 36px rgba(0, 0, 0, .24),
     inset 0 1px 0 rgba(255, 255, 255, .04);
   animation: cmd-in .24s var(--ease-spring);
 }
@@ -1458,8 +1460,8 @@ html:has(.canvas) body {
   flex-direction: column;
   gap: 14px;
   padding: 18px 16px;
-  border-right: 1px solid rgba(225, 202, 150, .08);
-  background: rgba(16, 20, 16, .76);
+  border-right: 1px solid var(--preferences-border);
+  background: rgba(var(--surface-rgb), .32);
 }
 
 .preferences-sidebar-head {
@@ -1499,18 +1501,18 @@ html:has(.canvas) body {
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid rgba(225, 202, 150, .1);
+  border: 1px solid var(--preferences-border);
   border-radius: 10px;
-  background: rgba(225, 202, 150, .06);
-  color: var(--white-dim);
+  background: transparent;
+  color: var(--white-muted);
   font-size: 16px;
   font-weight: 600;
 }
 
 .preferences-add-file:hover {
-  border-color: rgba(225, 202, 150, .18);
-  color: var(--accent);
-  background: rgba(225, 202, 150, .08);
+  border-color: var(--preferences-border-strong);
+  color: rgba(255,255,255,.82);
+  background: var(--preferences-hover);
 }
 
 .preferences-file-list {
@@ -1530,7 +1532,7 @@ html:has(.canvas) body {
 .preferences-file-list::-webkit-scrollbar-thumb,
 .preferences-editor-body::-webkit-scrollbar-thumb,
 .preferences-key-list::-webkit-scrollbar-thumb {
-  background: rgba(225, 202, 150, .12);
+  background: var(--preferences-border);
   border-radius: 4px;
 }
 
@@ -1540,24 +1542,27 @@ html:has(.canvas) body {
   gap: 10px;
   width: 100%;
   padding: 10px 11px;
-  border: 1px solid rgba(225, 202, 150, .08);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, .02);
-  color: var(--white-dim);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--white-muted);
   text-align: left;
+  transition:
+    border-color .16s var(--ease),
+    background .16s var(--ease),
+    color .16s var(--ease);
 }
 
 .preferences-file:hover {
-  border-color: rgba(225, 202, 150, .14);
-  background: rgba(225, 202, 150, .05);
-  color: var(--white);
+  border-color: var(--preferences-border);
+  background: var(--preferences-hover);
+  color: rgba(255,255,255,.85);
 }
 
 .preferences-file-active {
-  border-color: rgba(225, 202, 150, .18);
-  background: rgba(225, 202, 150, .08);
-  color: var(--white);
-  box-shadow: inset 0 0 0 1px rgba(225, 202, 150, .05);
+  border-color: var(--preferences-border);
+  background: var(--preferences-active);
+  color: var(--accent);
 }
 
 .preferences-file-icon {
@@ -1567,8 +1572,8 @@ html:has(.canvas) body {
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  background: rgba(225, 202, 150, .06);
-  color: var(--accent);
+  background: rgba(255, 255, 255, .04);
+  color: currentColor;
   flex-shrink: 0;
 }
 
@@ -1644,7 +1649,8 @@ html:has(.canvas) body {
 .preferences-status {
   padding: 5px 9px;
   border-radius: 999px;
-  background: rgba(225, 202, 150, .06);
+  border: 1px solid var(--preferences-border);
+  background: rgba(var(--surface-rgb), .72);
   color: var(--white-muted);
   font-size: 10px;
   font-weight: 700;
@@ -1654,7 +1660,7 @@ html:has(.canvas) body {
 
 .preferences-status-dirty {
   color: var(--accent);
-  background: rgba(225, 202, 150, .1);
+  background: var(--preferences-active);
 }
 
 .preferences-close {
@@ -1663,18 +1669,18 @@ html:has(.canvas) body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(225, 202, 150, .08);
+  border: 1px solid var(--preferences-border);
   border-radius: 10px;
-  background: rgba(225, 202, 150, .04);
-  color: var(--white-dim);
+  background: transparent;
+  color: var(--white-muted);
   font-size: 16px;
   line-height: 1;
 }
 
 .preferences-close:hover {
-  border-color: rgba(225, 202, 150, .16);
-  color: var(--accent);
-  background: rgba(225, 202, 150, .08);
+  border-color: var(--preferences-border-strong);
+  color: rgba(255,255,255,.82);
+  background: var(--preferences-hover);
 }
 
 .preferences-error {
@@ -1718,9 +1724,9 @@ html:has(.canvas) body {
 .preferences-secret-lockform input,
 .preferences-key-row input {
   width: 100%;
-  border: 1px solid rgba(225, 202, 150, .08);
+  border: 1px solid var(--preferences-border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, .03);
+  background: rgba(var(--surface-rgb), .72);
   color: var(--white);
   font-family: var(--font);
   font-size: 13px;
@@ -1736,9 +1742,9 @@ html:has(.canvas) body {
 .preferences-field textarea:focus,
 .preferences-secret-lockform input:focus,
 .preferences-key-row input:focus {
-  border-color: rgba(225, 202, 150, .22);
-  background: rgba(225, 202, 150, .05);
-  box-shadow: 0 0 0 3px rgba(225, 202, 150, .06);
+  border-color: var(--preferences-border-strong);
+  background: rgba(var(--surface-rgb), .88);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .03);
 }
 
 .preferences-field input {
@@ -1764,9 +1770,9 @@ html:has(.canvas) body {
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  border: 1px solid rgba(225, 202, 150, .08);
+  border: 1px solid var(--preferences-border);
   border-radius: 16px;
-  background: rgba(255, 255, 255, .02);
+  background: rgba(var(--surface-rgb), .44);
 }
 
 .preferences-secret-head {
@@ -1787,8 +1793,9 @@ html:has(.canvas) body {
   flex-shrink: 0;
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(225, 202, 150, .08);
-  color: var(--accent);
+  border: 1px solid var(--preferences-border);
+  background: rgba(var(--surface-rgb), .72);
+  color: var(--white-dim);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: .04em;
@@ -1821,18 +1828,18 @@ html:has(.canvas) body {
   min-width: 92px;
   height: 40px;
   padding: 0 14px;
-  border: 1px solid rgba(225, 202, 150, .12);
+  border: 1px solid var(--preferences-border);
   border-radius: 12px;
-  background: rgba(225, 202, 150, .08);
-  color: var(--white);
+  background: transparent;
+  color: var(--white-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .preferences-secret-unlock:hover {
-  border-color: rgba(225, 202, 150, .2);
-  background: rgba(225, 202, 150, .12);
-  color: var(--accent);
+  border-color: var(--preferences-border-strong);
+  background: var(--preferences-hover);
+  color: rgba(255,255,255,.82);
 }
 
 .preferences-secret-unlocked {
@@ -1872,23 +1879,23 @@ html:has(.canvas) body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(225, 202, 150, .08);
+  border: 1px solid var(--preferences-border);
   border-radius: 10px;
-  background: rgba(225, 202, 150, .04);
-  color: var(--white-dim);
+  background: transparent;
+  color: var(--white-muted);
   font-size: 16px;
   line-height: 1;
 }
 
 .preferences-key-remove:hover {
-  border-color: rgba(225, 202, 150, .16);
-  background: rgba(225, 202, 150, .08);
-  color: var(--accent);
+  border-color: var(--preferences-border-strong);
+  background: var(--preferences-hover);
+  color: rgba(255,255,255,.82);
 }
 
 .preferences-empty {
   padding: 14px;
-  border: 1px dashed rgba(225, 202, 150, .1);
+  border: 1px dashed var(--preferences-border);
   border-radius: 12px;
   color: var(--white-muted);
   font-size: 12px;
@@ -1919,18 +1926,18 @@ html:has(.canvas) body {
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid rgba(225, 202, 150, .08);
+  border: 1px solid var(--preferences-border);
   border-radius: 10px;
-  background: rgba(225, 202, 150, .04);
-  color: var(--white-dim);
+  background: transparent;
+  color: var(--white-muted);
   font-size: 16px;
   font-weight: 600;
 }
 
 .preferences-add-key:hover {
-  border-color: rgba(225, 202, 150, .18);
-  color: var(--accent);
-  background: rgba(225, 202, 150, .08);
+  border-color: var(--preferences-border-strong);
+  color: rgba(255,255,255,.82);
+  background: var(--preferences-hover);
 }
 
 .preferences-footer {
@@ -1961,27 +1968,27 @@ html:has(.canvas) body {
 }
 
 .preferences-secondary {
-  border: 1px solid rgba(225, 202, 150, .08);
-  background: rgba(225, 202, 150, .04);
-  color: var(--white-dim);
+  border: 1px solid var(--preferences-border);
+  background: transparent;
+  color: var(--white-muted);
 }
 
 .preferences-secondary:hover:not(:disabled) {
-  border-color: rgba(225, 202, 150, .16);
-  color: var(--accent);
-  background: rgba(225, 202, 150, .08);
+  border-color: var(--preferences-border-strong);
+  color: rgba(255,255,255,.82);
+  background: var(--preferences-hover);
 }
 
 .preferences-primary {
-  border: none;
-  background: var(--accent);
-  color: var(--black);
+  border: 1px solid var(--preferences-border);
+  background: var(--preferences-active);
+  color: var(--accent);
   min-width: 118px;
 }
 
 .preferences-primary:hover:not(:disabled) {
-  background: var(--accent-dim);
-  box-shadow: 0 0 20px rgba(225, 202, 150, .14);
+  border-color: var(--preferences-border-strong);
+  background: rgba(225, 202, 150, .12);
 }
 
 .preferences-secondary:disabled,
