@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useCallback } from "react";
 import WidgetRenderer from "./WidgetRenderer";
+import { RichTextEditor } from "./ui/RichTextEditor";
 
 export interface WidgetData {
   id: string;
@@ -68,16 +69,13 @@ function TextWidget({
   shouldAutoFocus?: boolean;
   onAutoFocusDone?: (id: string) => void;
 }) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const handleChange = useCallback((html: string) => {
+    onChange?.(widget.id, html);
+  }, [onChange, widget.id]);
 
-  useEffect(() => {
-    if (!shouldAutoFocus) return;
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  const handleAutoFocusDone = useCallback(() => {
     onAutoFocusDone?.(widget.id);
-  }, [onAutoFocusDone, shouldAutoFocus, widget.id]);
+  }, [onAutoFocusDone, widget.id]);
 
   return (
     <div className={`tw-root ${isSelected ? "tw-root-selected" : ""}`}>
@@ -89,13 +87,11 @@ function TextWidget({
           </svg>
         </button>
       </div>
-      <textarea
-        ref={textareaRef}
-        className="tw-input"
-        value={widget.code}
-        onChange={(e) => onChange?.(widget.id, e.target.value)}
-        placeholder="Type here"
-        spellCheck={false}
+      <RichTextEditor
+        content={widget.code}
+        onChange={handleChange}
+        autoFocus={shouldAutoFocus}
+        onAutoFocusDone={handleAutoFocusDone}
       />
     </div>
   );

@@ -7,13 +7,27 @@ import { verifyAuth } from "@/lib/api-auth";
 import { isRateLimited } from "@/lib/rate-limit";
 import { cookies } from "next/headers";
 
-/**
- * Check if a hostname resolves to a blocked (internal/private) address.
- */
+const BLOCKED_UPSTREAM_HEADERS = new Set([
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+  "origin",
+  "referer",
+  "sec-fetch-dest",
+  "sec-fetch-mode",
+  "sec-fetch-site",
+  "sec-fetch-user",
+  "x-firebase-auth",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-port",
+  "x-forwarded-proto",
+]);
+
 function isBlockedHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
 
-  // Exact blocked hosts
   if (
     host === "localhost" ||
     host === "127.0.0.1" ||
@@ -24,7 +38,6 @@ function isBlockedHost(hostname: string): boolean {
     return true;
   }
 
-  // Cloud metadata endpoints (AWS, GCP, Azure)
   if (
     host === "169.254.169.254" ||
     host === "metadata.google.internal" ||
@@ -33,7 +46,6 @@ function isBlockedHost(hostname: string): boolean {
     return true;
   }
 
-  // Private IP ranges
   if (
     host.startsWith("192.168.") ||
     host.startsWith("10.") ||
@@ -57,41 +69,86 @@ function isBlockedHost(hostname: string): boolean {
     return true;
   }
 
-  // Link-local
   if (host.startsWith("169.254.")) return true;
-
-  // .local, .internal domains
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
-
-  // IPv6 private ranges (fc00::/7, fe80::/10)
   if (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80")) return true;
-
-  // Block octal/hex IP notation tricks (e.g. 0x7f000001, 0177.0.0.1)
   if (/^0[xo0-7]/.test(host)) return true;
-
-  // Block IPs encoded as decimal integers (e.g. 2130706433 = 127.0.0.1)
   if (/^\d{8,}$/.test(host)) return true;
 
   return false;
 }
 
-export async function GET(request: Request) {
-  // Authenticate via Bearer token (API calls) or fb-auth cookie (widget fetches).
-  // Widgets running in-page can't set Authorization headers, so we accept the
-  // session cookie that AuthProvider sets on login.
-  const cookieStore = await cookies();
-  const hasAuthCookie = cookieStore.has("fb-auth");
+function buildUpstreamHeaders(request: Request, allowAuthorization: boolean): Headers {
+  const headers = new Headers();
 
-  let user: { uid: string; email: string | null } | null = null;
-  if (!hasAuthCookie) {
-    // Only bother verifying the token if there's no session cookie
-    user = await verifyAuth(request);
-    if (!user) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
+  for (const [key, value] of request.headers.entries()) {
+    const normalizedKey = key.toLowerCase();
+    if (BLOCKED_UPSTREAM_HEADERS.has(normalizedKey)) {
+      continue;
+    }
+    if (normalizedKey === "authorization" && !allowAuthorization) {
+      continue;
+    }
+    headers.set(key, value);
+  }
+
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json, text/plain, */*");
+  }
+  if (!headers.has("User-Agent")) {
+    headers.set("User-Agent", "WidgetProxy/1.0");
+  }
+
+  return headers;
+}
+
+function buildProxyResponseHeaders(upstream: Response): Headers {
+  const headers = new Headers();
+  const passthroughHeaders = [
+    "cache-control",
+    "content-type",
+    "etag",
+    "expires",
+    "last-modified",
+  ];
+
+  for (const name of passthroughHeaders) {
+    const value = upstream.headers.get(name);
+    if (value) {
+      headers.set(name, value);
     }
   }
 
-  // Rate limit: 60 requests per minute per user (use UID if available, fall back to IP)
+  return headers;
+}
+
+async function handleProxy(request: Request) {
+  const cookieStore = await cookies();
+  const hasAuthCookie = cookieStore.has("fb-auth");
+
+  const firebaseAuthHeader = request.headers.get("x-firebase-auth");
+  const authorizationHeader = request.headers.get("authorization");
+  const hasBearerHeader =
+    Boolean(firebaseAuthHeader?.startsWith("Bearer ")) ||
+    Boolean(authorizationHeader?.startsWith("Bearer "));
+
+  let user: { uid: string; email: string | null } | null = null;
+  if (hasBearerHeader) {
+    user = await verifyAuth(request);
+  }
+
+  if (!hasAuthCookie && !user) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const authSource = user && firebaseAuthHeader?.startsWith("Bearer ")
+    ? "x-firebase-auth"
+    : user && authorizationHeader?.startsWith("Bearer ")
+    ? "authorization"
+    : hasAuthCookie
+    ? "cookie"
+    : null;
+
   const rateLimitKey = user?.uid ?? request.headers.get("x-forwarded-for") ?? "anon";
   if (isRateLimited(`proxy:${rateLimitKey}`, 60, 60_000)) {
     return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
@@ -104,14 +161,12 @@ export async function GET(request: Request) {
     return Response.json({ error: "Missing 'url' query parameter" }, { status: 400 });
   }
 
-  // Block requests to internal/private networks
   try {
     const parsed = new URL(targetUrl);
     if (isBlockedHost(parsed.hostname)) {
       return Response.json({ error: "Cannot proxy to internal addresses" }, { status: 403 });
     }
 
-    // Only allow http/https protocols
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return Response.json({ error: "Only HTTP(S) URLs are allowed" }, { status: 400 });
     }
@@ -120,16 +175,23 @@ export async function GET(request: Request) {
   }
 
   try {
-    const upstream = await fetch(targetUrl, {
-      headers: {
-        "User-Agent": "WidgetProxy/1.0",
-        Accept: "application/json, text/plain, */*",
-      },
+    const upstreamHeaders = buildUpstreamHeaders(request, authSource !== "authorization");
+    const upstreamInit: RequestInit = {
+      method: request.method,
+      headers: upstreamHeaders,
       redirect: "follow",
       signal: AbortSignal.timeout(10_000),
-    });
+    };
 
-    // After redirect, re-check the final URL isn't internal
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      const body = await request.arrayBuffer();
+      if (body.byteLength > 0) {
+        upstreamInit.body = body;
+      }
+    }
+
+    const upstream = await fetch(targetUrl, upstreamInit);
+
     if (upstream.url !== targetUrl) {
       try {
         const finalHost = new URL(upstream.url).hostname;
@@ -141,21 +203,37 @@ export async function GET(request: Request) {
       }
     }
 
-    const contentType = upstream.headers.get("content-type") || "";
-
-    if (contentType.includes("application/json")) {
-      const data = await upstream.json();
-      return Response.json(data, { status: upstream.status });
-    }
-
-    // Return non-JSON as text
-    const text = await upstream.text();
-    return new Response(text, {
+    return new Response(upstream.body, {
       status: upstream.status,
-      headers: { "Content-Type": contentType || "text/plain" },
+      statusText: upstream.statusText,
+      headers: buildProxyResponseHeaders(upstream),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Proxy fetch failed";
     return Response.json({ error: msg }, { status: 502 });
   }
+}
+
+export async function GET(request: Request) {
+  return handleProxy(request);
+}
+
+export async function POST(request: Request) {
+  return handleProxy(request);
+}
+
+export async function PUT(request: Request) {
+  return handleProxy(request);
+}
+
+export async function PATCH(request: Request) {
+  return handleProxy(request);
+}
+
+export async function DELETE(request: Request) {
+  return handleProxy(request);
+}
+
+export async function HEAD(request: Request) {
+  return handleProxy(request);
 }

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import PlanPicker from "@/components/billing/PlanPicker";
+import PreferencesDrawer from "./PreferencesDrawer";
 import { trackEvent } from "@/lib/analytics/client";
 
 export type PromptAttachment = {
@@ -252,6 +253,7 @@ export default function PromptBar({
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
@@ -308,6 +310,10 @@ export default function PromptBar({
         e.preventDefault();
         openCommandBar("keyboard_shortcut");
       }
+      if (e.key === "Escape" && preferencesOpen) {
+        setPreferencesOpen(false);
+        return;
+      }
       if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion) {
         if (expanded) { setExpanded(false); }
         else { setOpen(false); }
@@ -315,7 +321,7 @@ export default function PromptBar({
     };
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
-  }, [clarificationQuestion, editingWidgetId, expanded, openCommandBar]);
+  }, [clarificationQuestion, editingWidgetId, expanded, openCommandBar, preferencesOpen]);
 
   // Click outside
   useEffect(() => {
@@ -399,7 +405,21 @@ export default function PromptBar({
 
   if (!open) {
     return (
-      <div className="cmd">
+      <div className="cmd" ref={wrapRef}>
+        <button
+          type="button"
+          className={`cmd-pref ${preferencesOpen ? "cmd-pref-open" : ""}`}
+          onClick={() => setPreferencesOpen((current) => !current)}
+          aria-label={preferencesOpen ? "Close preferences" : "Open preferences"}
+          aria-expanded={preferencesOpen}
+          aria-controls="preferences-drawer"
+          title="Preferences"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 4.5h9l3.5 3.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V6A1.5 1.5 0 0 1 6 4.5Z" />
+            <path d="M15 4.5V8h3.5" />
+          </svg>
+        </button>
         <button className="cmd-pill" onClick={() => openCommandBar("prompt_pill")}>
           <svg className="cmd-pill-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
@@ -407,12 +427,28 @@ export default function PromptBar({
           {pillLabel}
           {!aiLocked && !aiAccessLoading && <span className="key">⌘K</span>}
         </button>
+        <PreferencesDrawer isOpen={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
       </div>
     );
   }
 
   return (
     <div className="cmd" ref={wrapRef}>
+      <button
+        type="button"
+        className={`cmd-pref ${preferencesOpen ? "cmd-pref-open" : ""}`}
+        onClick={() => setPreferencesOpen((current) => !current)}
+        aria-label={preferencesOpen ? "Close preferences" : "Open preferences"}
+        aria-expanded={preferencesOpen}
+        aria-controls="preferences-drawer"
+        title="Preferences"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 4.5h9l3.5 3.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V6A1.5 1.5 0 0 1 6 4.5Z" />
+          <path d="M15 4.5V8h3.5" />
+        </svg>
+      </button>
+
       {/* Thinking panel */}
       {(isLoading || isAwaitingClarification || hasFailureState) && (thinkingText || clarificationQuestion) && (
         <div className={`cmd-thinking ${expanded ? "cmd-thinking-expanded" : ""}`}>
@@ -580,6 +616,8 @@ export default function PromptBar({
           {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
         </>
       )}
+
+      <PreferencesDrawer isOpen={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
     </div>
   );
 }

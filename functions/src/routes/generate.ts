@@ -1,5 +1,6 @@
 import { Router } from "express";
 import "../middleware/auth.js";
+import { formatPreferencesForPrompt, getUserPreferences } from "../lib/preferences.js";
 import { buildSystemPrompt } from "../lib/agent/systemPrompt.js";
 import { transpileAndValidate } from "../lib/agent/transpile.js";
 import { runAgentLoop, type AgentConversationMessage } from "../lib/agent/runtime.js";
@@ -31,13 +32,22 @@ function normalizeMessages(input: unknown): AgentConversationMessage[] | undefin
 router.post("/", async (req, res) => {
   const { prompt, messages, dashboardContext, dashboardMemory, widgetId } = req.body;
   const initialMessages = normalizeMessages(messages);
+  const { uid } = req.user!;
 
   if (!prompt || typeof prompt !== "string") {
     res.status(400).json({ error: "prompt is required" });
     return;
   }
 
-  const systemPrompt = buildSystemPrompt(dashboardContext, dashboardMemory, prompt, widgetId || null);
+  const preferences = await getUserPreferences(uid);
+  const preferencesContext = formatPreferencesForPrompt(preferences);
+  const systemPrompt = buildSystemPrompt(
+    dashboardContext,
+    dashboardMemory,
+    prompt,
+    widgetId || null,
+    preferencesContext,
+  );
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -109,6 +119,7 @@ router.post("/", async (req, res) => {
       initialMessages,
       send,
       signal: abortController.signal,
+      uid,
     });
 
     if (!widgetResult) {

@@ -10,7 +10,7 @@ export interface AuthResult {
  * Returns the decoded user or null if unauthorized or if admin SDK is unavailable.
  */
 export async function verifyAuth(request: Request): Promise<AuthResult | null> {
-  const header = request.headers.get("authorization");
+  const header = request.headers.get("x-firebase-auth") || request.headers.get("authorization");
   if (!header?.startsWith("Bearer ")) return null;
 
   const auth = getAdminAuth();

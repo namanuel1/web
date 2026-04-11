@@ -3,6 +3,7 @@ export type SendEvent = (event: Record<string, unknown>) => void;
 export interface ToolExecutionContext {
   signal: AbortSignal;
   send: SendEvent;
+  uid: string;
 }
 
 export interface JsonSchema {

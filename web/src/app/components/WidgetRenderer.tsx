@@ -53,6 +53,7 @@ class WidgetErrorBoundary extends Component<EBProps, EBState> {
 /* ── Persistent widget state (localStorage + API backed) ─────── */
 
 import { apiPut } from "@/lib/api-client";
+import { getClientAuth } from "@/lib/firebase";
 
 const DEBOUNCE_LS = 400;
 const DEBOUNCE_API = 2000;
@@ -147,6 +148,21 @@ const BASE_SCOPE: Record<string, unknown> = {
   Chart,
 };
 
+async function buildProxyInit(init?: RequestInit): Promise<RequestInit> {
+  const headers = new Headers(init?.headers);
+  const currentUser = getClientAuth().currentUser;
+  if (currentUser && !headers.has("x-firebase-auth")) {
+    const idToken = await currentUser.getIdToken();
+    headers.set("x-firebase-auth", `Bearer ${idToken}`);
+  }
+
+  return {
+    credentials: "same-origin",
+    ...init,
+    headers,
+  };
+}
+
 async function proxyFetch(input: string, init?: RequestInit): Promise<Response> {
   let target = input;
   try {
@@ -160,7 +176,15 @@ async function proxyFetch(input: string, init?: RequestInit): Promise<Response> 
   }
 
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(target)}`;
-  return fetch(proxyUrl, init);
+  return fetch(proxyUrl, await buildProxyInit(init));
+}
+
+async function configuredFetch(
+  _preferenceId: string,
+  input: string,
+  init?: RequestInit,
+): Promise<Response> {
+  return proxyFetch(input, init);
 }
 
 /* ── Compile widget code string → React component ───────────── */
@@ -168,7 +192,7 @@ async function proxyFetch(input: string, init?: RequestInit): Promise<Response> 
 function compileWidget(code: string, widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>): React.ComponentType | null {
   try {
     const useWidgetState = createUseWidgetState(widgetId, dashboardId, serverState);
-    const scope = { ...BASE_SCOPE, useWidgetState, proxyFetch };
+    const scope = { ...BASE_SCOPE, useWidgetState, proxyFetch, configuredFetch };
     const scopeKeys = Object.keys(scope);
     const scopeValues = Object.values(scope);
 

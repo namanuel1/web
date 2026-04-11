@@ -7,6 +7,7 @@ import {
   type OpenAIChatToolCall,
   type OpenAIChatToolChoice,
 } from "../openai.js";
+import { getUserPreferences } from "../preferences.js";
 import { withRetry } from "./retry.js";
 import { getAnthropicTools, getOpenAITools, getToolByName } from "./tools.js";
 import type {
@@ -26,6 +27,7 @@ interface RunAgentLoopOptions {
   initialMessages?: AgentConversationMessage[];
   send: SendEvent;
   signal: AbortSignal;
+  uid: string;
 }
 
 type ExecutableToolUse = {
@@ -45,6 +47,20 @@ type ParsedOpenAIToolCall = {
   name: string;
   input: Record<string, unknown> | null;
   parseError?: string;
+};
+
+type SuccessfulConfiguredApiFetch = {
+  preferenceId: string;
+  preferenceTitle: string | null;
+  method: string;
+  urlTemplate: string;
+  headersTemplate: Record<string, string> | null;
+  bodyTemplate: string | null;
+  availablePlaceholders: string[];
+};
+
+type ConfiguredApiState = {
+  latestSuccessfulFetch: SuccessfulConfiguredApiFetch | null;
 };
 
 function toErrorMessage(error: unknown): string {
@@ -81,6 +97,33 @@ function summarizeToolUse(name: string, input: Record<string, unknown>): string 
     }
   }
 
+  if (name === "configured_api_fetch") {
+    const preferenceId = typeof input.preferenceId === "string" ? input.preferenceId.trim() : "";
+    const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+
+    if (!rawUrl) {
+      return preferenceId ? `Using configured API: ${preferenceId}` : "Using a configured API...";
+    }
+
+    try {
+      const url = new URL(rawUrl.replace(/{{[^}]+}}/g, "placeholder"));
+      const path = url.pathname === "/" ? "" : url.pathname;
+      const target = `${url.hostname}${path}`;
+      return preferenceId
+        ? `Using configured API ${preferenceId}: ${target}`
+        : `Using configured API: ${target}`;
+    } catch {
+      return preferenceId ? `Using configured API: ${preferenceId}` : "Using a configured API...";
+    }
+  }
+
+  if (name === "configured_api_docs") {
+    const preferenceId = typeof input.preferenceId === "string" ? input.preferenceId.trim() : "";
+    return preferenceId
+      ? `Reading configured API docs: ${preferenceId}`
+      : "Reading configured API docs...";
+  }
+
   return null;
 }
 
@@ -94,6 +137,8 @@ function buildNoActionRepairPrompt(assistantText: string, hasResearched: boolean
       summary +
       "Your previous turn did not take a real action.\n" +
       "Do not describe a plan. On this turn, you must take the next concrete step with a tool.\n" +
+      "Inspect configured API preferences before using public search.\n" +
+      "If a configured API preference already provides enough implementation detail, call create_widget now using that preference.\n" +
       "If current information or source discovery is needed, call web_search now.\n" +
       "If you already know a promising URL, call fetch_url now.\n" +
       "If one critical ambiguity truly blocks progress, call ask_user.\n" +
@@ -105,6 +150,8 @@ function buildNoActionRepairPrompt(assistantText: string, hasResearched: boolean
     summary +
     "Your previous turn did not take a real action.\n" +
     "Do not describe a plan. On this turn, take the next concrete step with a tool.\n" +
+    "Inspect configured API preferences before using public search.\n" +
+    "If a configured API preference already provides enough implementation detail, call create_widget now using that preference.\n" +
     "If you still need one more verification step, call web_search or fetch_url now.\n" +
     "If you are ready, call create_widget now.\n" +
     "If one critical ambiguity truly blocks completion, call ask_user.\n" +
@@ -145,10 +192,215 @@ function createOpenAIToolMessage(toolCallId: string, content: string): OpenAICha
   };
 }
 
+function parseJsonObject(content: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(content);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function parseStringRecord(value: unknown): Record<string, string> | null {
+  if (value === null) {
+    return null;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const record: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== "string") {
+      return null;
+    }
+    record[key] = entry;
+  }
+  return record;
+}
+
+function parseConfiguredApiFetchResult(content: string): SuccessfulConfiguredApiFetch | null {
+  const parsed = parseJsonObject(content);
+  if (!parsed || typeof parsed.error === "string") {
+    return null;
+  }
+
+  if (parsed.tool !== "ConfiguredApiFetch") {
+    return null;
+  }
+
+  const requestTemplate = parsed.request_template && typeof parsed.request_template === "object" && !Array.isArray(parsed.request_template)
+    ? parsed.request_template as Record<string, unknown>
+    : null;
+
+  const preferenceId = typeof parsed.preference_id === "string" ? parsed.preference_id : null;
+  const preferenceTitle = typeof parsed.preference_title === "string" ? parsed.preference_title : null;
+  const method = typeof parsed.request_method === "string" ? parsed.request_method : "GET";
+  const urlTemplate = requestTemplate && typeof requestTemplate.url === "string"
+    ? requestTemplate.url
+    : null;
+  const headersTemplate = requestTemplate
+    ? parseStringRecord(requestTemplate.headers ?? null)
+    : null;
+  const bodyTemplate = requestTemplate && typeof requestTemplate.body === "string"
+    ? requestTemplate.body
+    : null;
+  const availablePlaceholders = Array.isArray(parsed.available_key_placeholders)
+    ? parsed.available_key_placeholders.filter((item): item is string => typeof item === "string")
+    : [];
+
+  if (!preferenceId || !urlTemplate) {
+    return null;
+  }
+
+  return {
+    preferenceId,
+    preferenceTitle,
+    method,
+    urlTemplate,
+    headersTemplate,
+    bodyTemplate,
+    availablePlaceholders,
+  };
+}
+
+function rememberConfiguredApiResearch(
+  toolUses: ExecutableToolUse[],
+  results: ExecutedToolResult[],
+  state: ConfiguredApiState,
+): void {
+  for (let index = 0; index < results.length; index += 1) {
+    const toolUse = toolUses[index];
+    const result = results[index];
+    if (!toolUse || !result) {
+      continue;
+    }
+    if (toolUse.name !== "configured_api_fetch" || result.isError) {
+      continue;
+    }
+
+    const successfulFetch = parseConfiguredApiFetchResult(result.content);
+    if (successfulFetch) {
+      state.latestSuccessfulFetch = successfulFetch;
+    }
+  }
+}
+
+function extractConfiguredFetchPreferenceIds(jsx: string): string[] {
+  return Array.from(
+    new Set(
+      [...jsx.matchAll(/configuredFetch\s*\(\s*(['"`])([^'"`]+)\1/g)]
+        .map((match) => match[2]?.trim() ?? "")
+        .filter(Boolean),
+    ),
+  );
+}
+
+function extractConfiguredPlaceholders(jsx: string): string[] {
+  return Array.from(
+    new Set(
+      [...jsx.matchAll(/{{\s*([^}]+?)\s*}}/g)]
+        .map((match) => match[1]?.trim() ?? "")
+        .filter(Boolean),
+    ),
+  );
+}
+
+function usesNetworkFetch(jsx: string): boolean {
+  return /\b(configuredFetch|proxyFetch|fetch)\s*\(/.test(jsx);
+}
+
+function formatConfiguredFetchSnippet(request: SuccessfulConfiguredApiFetch): string {
+  const init: Record<string, unknown> = {};
+
+  if (request.method !== "GET") {
+    init.method = request.method;
+  }
+  if (request.headersTemplate && Object.keys(request.headersTemplate).length > 0) {
+    init.headers = request.headersTemplate;
+  }
+  if (typeof request.bodyTemplate === "string") {
+    init.body = request.bodyTemplate;
+  }
+
+  if (Object.keys(init).length === 0) {
+    return `configuredFetch(${JSON.stringify(request.preferenceId)}, ${JSON.stringify(request.urlTemplate)})`;
+  }
+
+  return `configuredFetch(${JSON.stringify(request.preferenceId)}, ${JSON.stringify(request.urlTemplate)}, ${JSON.stringify(init, null, 2)})`;
+}
+
+async function validateWidgetDraftAgainstConfiguredApis(
+  widgetDraft: WidgetDraft,
+  configuredApiState: ConfiguredApiState,
+  uid: string,
+): Promise<string | null> {
+  const referencedPreferenceIds = extractConfiguredFetchPreferenceIds(widgetDraft.jsx);
+  const placeholderNames = extractConfiguredPlaceholders(widgetDraft.jsx);
+
+  if (
+    configuredApiState.latestSuccessfulFetch &&
+    usesNetworkFetch(widgetDraft.jsx) &&
+    !referencedPreferenceIds.includes(configuredApiState.latestSuccessfulFetch.preferenceId)
+  ) {
+    const request = configuredApiState.latestSuccessfulFetch;
+    return [
+      "create_widget rejected: you already verified a configured API during research, so the final widget must keep using that same configured source for network requests.",
+      `Verified preference: ${request.preferenceTitle ?? request.preferenceId} (${request.preferenceId})`,
+      "Reuse this verified request template with configuredFetch:",
+      formatConfiguredFetchSnippet(request),
+      `Allowed placeholders: ${request.availablePlaceholders.length > 0 ? request.availablePlaceholders.join(", ") : "none"}`,
+    ].join("\n");
+  }
+
+  if (referencedPreferenceIds.length === 0) {
+    return null;
+  }
+
+  const preferences = await getUserPreferences(uid);
+  const preferenceMap = new Map(preferences.map((preference) => [preference.id, preference]));
+  const unknownPreferenceIds = referencedPreferenceIds.filter((preferenceId) => !preferenceMap.has(preferenceId));
+  if (unknownPreferenceIds.length > 0) {
+    return `create_widget rejected: unknown configured preference ids in configuredFetch: ${unknownPreferenceIds.join(", ")}`;
+  }
+
+  const allowedPlaceholderNames = new Set<string>();
+  for (const preferenceId of referencedPreferenceIds) {
+    const preference = preferenceMap.get(preferenceId);
+    if (!preference) {
+      continue;
+    }
+    for (const apiKey of preference.apiKeys) {
+      allowedPlaceholderNames.add(apiKey.name);
+    }
+  }
+
+  const invalidPlaceholderNames = placeholderNames.filter((name) => {
+    if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+      return true;
+    }
+    return !allowedPlaceholderNames.has(name);
+  });
+
+  if (invalidPlaceholderNames.length > 0) {
+    return [
+      "create_widget rejected: the widget uses configured API placeholders that are not valid for the referenced preferences.",
+      `Invalid placeholders: ${invalidPlaceholderNames.map((name) => `{{${name}}}`).join(", ")}`,
+      `Allowed placeholders: ${allowedPlaceholderNames.size > 0 ? Array.from(allowedPlaceholderNames).map((name) => `{{${name}}}`).join(", ") : "none"}`,
+    ].join("\n");
+  }
+
+  return null;
+}
+
 async function executeToolUses(
   toolUses: ExecutableToolUse[],
   send: SendEvent,
   signal: AbortSignal,
+  uid: string,
 ): Promise<ExecutedToolResult[]> {
   const executions = toolUses.map(async (toolUse) => {
     const tool = getToolByName(toolUse.name);
@@ -178,7 +430,7 @@ async function executeToolUses(
     });
 
     try {
-      const result = await tool.execute(parsed.value, { signal, send });
+      const result = await tool.execute(parsed.value, { signal, send, uid });
       send({
         type: "tool_finished",
         tool: toolUse.name,
@@ -215,6 +467,7 @@ async function runAnthropicAgentLoop({
   initialMessages,
   send,
   signal,
+  uid,
 }: RunAgentLoopOptions): Promise<WidgetDraft | null> {
   const model = getAiModel("anthropic", "agent");
   const client = getAnthropicClient();
@@ -229,6 +482,9 @@ async function runAnthropicAgentLoop({
   let askedUser = false;
   let noActionRepairCount = 0;
   let pendingToolChoice: Anthropic.Messages.ToolChoice | undefined;
+  const configuredApiState: ConfiguredApiState = {
+    latestSuccessfulFetch: null,
+  };
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (signal.aborted) {
@@ -310,7 +566,8 @@ async function runAnthropicAgentLoop({
         turn: turn + 1,
         toolCount: researchBlocks.length,
       });
-      const results = await executeToolUses(researchBlocks, send, signal);
+      const results = await executeToolUses(researchBlocks, send, signal, uid);
+      rememberConfiguredApiResearch(researchBlocks, results, configuredApiState);
       toolResults.push(
         ...results.map((result) => ({
           type: "tool_result" as const,
@@ -383,13 +640,28 @@ async function runAnthropicAgentLoop({
             is_error: true,
           });
         } else {
-          widgetResult = parsed.value as WidgetDraft;
-          send({ type: "artifact_ready", turn: turn + 1 });
-          toolResults.push({
-            type: "tool_result",
-            tool_use_id: createWidgetBlocks[0]!.id,
-            content: "Widget received. You can stop now.",
-          });
+          const candidateWidget = parsed.value as WidgetDraft;
+          const validationError = await validateWidgetDraftAgainstConfiguredApis(
+            candidateWidget,
+            configuredApiState,
+            uid,
+          );
+          if (validationError) {
+            toolResults.push({
+              type: "tool_result",
+              tool_use_id: createWidgetBlocks[0]!.id,
+              content: JSON.stringify({ error: validationError }),
+              is_error: true,
+            });
+          } else {
+            widgetResult = candidateWidget;
+            send({ type: "artifact_ready", turn: turn + 1 });
+            toolResults.push({
+              type: "tool_result",
+              tool_use_id: createWidgetBlocks[0]!.id,
+              content: "Widget received. You can stop now.",
+            });
+          }
         }
       }
     }
@@ -470,6 +742,7 @@ async function runOpenAIAgentLoop({
   initialMessages,
   send,
   signal,
+  uid,
 }: RunAgentLoopOptions): Promise<WidgetDraft | null> {
   const model = getAiModel("openai", "agent");
   const messages: OpenAIChatMessage[] = [
@@ -486,6 +759,9 @@ async function runOpenAIAgentLoop({
   let askedUser = false;
   let noActionRepairCount = 0;
   let pendingToolChoice: OpenAIChatToolChoice | undefined;
+  const configuredApiState: ConfiguredApiState = {
+    latestSuccessfulFetch: null,
+  };
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (signal.aborted) {
@@ -588,7 +864,8 @@ async function runOpenAIAgentLoop({
         }));
 
       if (executableCalls.length > 0) {
-        const results = await executeToolUses(executableCalls, send, signal);
+        const results = await executeToolUses(executableCalls, send, signal, uid);
+        rememberConfiguredApiResearch(executableCalls, results, configuredApiState);
         toolMessages.push(
           ...results.map((result) => createOpenAIToolMessage(result.id, result.content)),
         );
@@ -677,11 +954,26 @@ async function runOpenAIAgentLoop({
               ),
             );
           } else {
-            widgetResult = parsed.value as WidgetDraft;
-            send({ type: "artifact_ready", turn: turn + 1 });
-            toolMessages.push(
-              createOpenAIToolMessage(createWidgetCall.id, "Widget received. You can stop now."),
+            const candidateWidget = parsed.value as WidgetDraft;
+            const validationError = await validateWidgetDraftAgainstConfiguredApis(
+              candidateWidget,
+              configuredApiState,
+              uid,
             );
+            if (validationError) {
+              toolMessages.push(
+                createOpenAIToolMessage(
+                  createWidgetCall.id,
+                  JSON.stringify({ error: validationError }),
+                ),
+              );
+            } else {
+              widgetResult = candidateWidget;
+              send({ type: "artifact_ready", turn: turn + 1 });
+              toolMessages.push(
+                createOpenAIToolMessage(createWidgetCall.id, "Widget received. You can stop now."),
+              );
+            }
           }
         }
       }

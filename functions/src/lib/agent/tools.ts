@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { AgentToolDefinition, ToolExecutionContext, WidgetDraft } from "./types.js";
 import { withRetry } from "./retry.js";
 import type { OpenAIChatTool } from "../openai.js";
+import { formatPreferenceForDocsTool, getUserPreferenceById } from "../preferences.js";
 
 type SearchInput = {
   query: string;
@@ -10,6 +11,15 @@ type SearchInput = {
   blocked_domains?: string[];
 };
 type FetchInput = { url: string; prompt?: string };
+type ConfiguredApiDocsInput = { preferenceId: string };
+type ConfiguredApiFetchInput = {
+  preferenceId: string;
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  prompt?: string;
+};
 type AskUserInput = { question: string; context?: string };
 type CreateWidgetInput = WidgetDraft;
 type SearchResultItem = {
@@ -28,6 +38,8 @@ const RECENCY_HINT_PATTERNS = [
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
 const FETCH_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 256;
+const SECRET_PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_-]+)\s*}}/g;
+const ALLOWED_HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 type CacheEntry = {
   value: string;
@@ -171,6 +183,70 @@ function buildFetchCacheKey(input: FetchInput, normalizedUrl: string): string {
     url: normalizedUrl,
     prompt: input.prompt ?? "",
   });
+}
+
+function buildConfiguredApiFetchCacheKey(
+  input: ConfiguredApiFetchInput,
+  normalizedUrl: string,
+): string {
+  return JSON.stringify({
+    preferenceId: input.preferenceId,
+    method: input.method ?? "GET",
+    url: normalizedUrl,
+    headers: input.headers ?? {},
+    body: input.body ?? "",
+    prompt: input.prompt ?? "",
+  });
+}
+
+function normalizeStringRecord(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const record: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== "string") {
+      return undefined;
+    }
+    record[key] = entry;
+  }
+
+  return record;
+}
+
+function buildPreferenceSecretMap(apiKeys: Array<{ name: string; value: string }>): Record<string, string> {
+  const secretMap: Record<string, string> = {};
+  for (const key of apiKeys) {
+    if (!key.name.trim() || !key.value) {
+      continue;
+    }
+    secretMap[key.name.trim()] = key.value;
+  }
+  return secretMap;
+}
+
+function replaceSecretPlaceholders(template: string, secretMap: Record<string, string>): string {
+  return template.replace(SECRET_PLACEHOLDER_PATTERN, (_match, keyName: string) => {
+    const value = secretMap[keyName];
+    if (!value) {
+      throw new Error(`Missing configured API key "${keyName}" for this preference.`);
+    }
+    return value;
+  });
+}
+
+function redactSecrets(text: string, secrets: string[]): string {
+  let redacted = text;
+  for (const secret of secrets) {
+    if (!secret) continue;
+    redacted = redacted.split(secret).join("[REDACTED]");
+  }
+  return redacted;
 }
 
 function buildSearchVariants(input: SearchInput): string[] {
@@ -646,8 +722,161 @@ async function executeFetch(
   return writeCache(fetchCache, cacheKey, output, FETCH_CACHE_TTL_MS);
 }
 
+async function executeConfiguredApiFetch(
+  input: ConfiguredApiFetchInput,
+  context: ToolExecutionContext,
+  maxResultChars: number,
+): Promise<string> {
+  const preference = await getUserPreferenceById(context.uid, input.preferenceId);
+  if (!preference) {
+    return JSON.stringify({ error: `Unknown preferenceId: ${input.preferenceId}` });
+  }
+
+  const secretMap = buildPreferenceSecretMap(preference.apiKeys);
+  const secretValues = Object.values(secretMap);
+  const availablePlaceholders = Object.keys(secretMap).map((keyName) => `{{${keyName}}}`);
+
+  let resolvedUrl: string;
+  let resolvedHeaders: Record<string, string> | undefined;
+  let resolvedBody: string | undefined;
+  try {
+    resolvedUrl = replaceSecretPlaceholders(input.url, secretMap);
+    resolvedHeaders = input.headers
+      ? Object.fromEntries(
+          Object.entries(input.headers).map(([key, value]) => [key, replaceSecretPlaceholders(value, secretMap)]),
+        )
+      : undefined;
+    resolvedBody = typeof input.body === "string"
+      ? replaceSecretPlaceholders(input.body, secretMap)
+      : undefined;
+  } catch (error) {
+    return JSON.stringify({
+      error: error instanceof Error ? error.message : String(error),
+      preference_id: preference.id,
+      preference_title: preference.title,
+      available_key_placeholders: availablePlaceholders,
+    });
+  }
+
+  let normalizedUrl: string;
+  try {
+    normalizedUrl = normalizeUrl(resolvedUrl);
+  } catch {
+    return JSON.stringify({ error: "Resolved URL was invalid after applying placeholders." });
+  }
+
+  if (isBlockedUrl(normalizedUrl)) {
+    return JSON.stringify({ error: "Cannot fetch internal URLs" });
+  }
+
+  const method = input.method ?? "GET";
+  const safeUrlForModel = redactSecrets(normalizedUrl, secretValues);
+  const cacheKey = buildConfiguredApiFetchCacheKey(input, safeUrlForModel);
+  const cached = readCache(fetchCache, cacheKey);
+  if (cached) {
+    context.send({ type: "tool_cache_hit", tool: "configured_api_fetch" });
+    return cached;
+  }
+
+  context.send({
+    type: "configured_api_used",
+    preferenceId: preference.id,
+    title: preference.title,
+    method,
+  });
+
+  const res = await withRetry(
+    () =>
+      fetchWithRedirects(
+        normalizedUrl,
+        {
+          method,
+          headers: {
+            "User-Agent": "WidgetAgent/1.0",
+            Accept: "application/json, text/html, text/plain, */*",
+            ...(resolvedHeaders ?? {}),
+          },
+          body: method === "GET" || method === "DELETE" ? undefined : resolvedBody,
+        },
+        10_000,
+        context.signal,
+      ),
+    {
+      label: "configured_api_fetch",
+      signal: context.signal,
+      onRetry: (attempt, error, delayMs) => {
+        context.send({
+          type: "retrying",
+          scope: "tool",
+          tool: "configured_api_fetch",
+          attempt,
+          delayMs,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    },
+  );
+
+  if (!res.ok) {
+    return JSON.stringify({
+      error: `Fetch failed: ${res.status} ${res.statusText}`,
+      preference_id: preference.id,
+      preference_title: preference.title,
+      status: res.status,
+      status_text: res.statusText,
+    });
+  }
+
+  const contentType = res.headers.get("content-type") || "";
+  const finalUrl = redactSecrets(res.url || normalizedUrl, secretValues);
+  let rawText: string;
+  if (contentType.includes("application/json")) {
+    rawText = JSON.stringify(await res.json(), null, 2);
+  } else {
+    rawText = cleanFetchedText(await res.text());
+  }
+
+  const extractedText = applyExtractionPrompt(redactSecrets(rawText, secretValues), input.prompt);
+  const output = truncate(
+    JSON.stringify({
+      tool: "ConfiguredApiFetch",
+      preference_id: preference.id,
+      preference_title: preference.title,
+      available_key_placeholders: availablePlaceholders,
+      request_template: {
+        preference_id: preference.id,
+        method,
+        url: input.url,
+        headers: input.headers ?? null,
+        body: input.body ?? null,
+      },
+      request_method: method,
+      url: safeUrlForModel,
+      final_url: finalUrl,
+      content_type: contentType || "unknown",
+      extraction_prompt: input.prompt ?? null,
+      content: extractedText,
+    }),
+    maxResultChars,
+  );
+  return writeCache(fetchCache, cacheKey, output, FETCH_CACHE_TTL_MS);
+}
+
+async function executeConfiguredApiDocs(
+  input: ConfiguredApiDocsInput,
+  context: ToolExecutionContext,
+  maxResultChars: number,
+): Promise<string> {
+  const preference = await getUserPreferenceById(context.uid, input.preferenceId);
+  if (!preference) {
+    return JSON.stringify({ error: `Unknown preferenceId: ${input.preferenceId}` });
+  }
+
+  return truncate(formatPreferenceForDocsTool(preference), maxResultChars);
+}
+
 export const agentTools: Array<
-  AgentToolDefinition<SearchInput | FetchInput | AskUserInput | CreateWidgetInput>
+  AgentToolDefinition<SearchInput | FetchInput | ConfiguredApiDocsInput | ConfiguredApiFetchInput | AskUserInput | CreateWidgetInput>
 > = [
   {
     name: "web_search",
@@ -737,6 +966,112 @@ export const agentTools: Array<
     },
   },
   {
+    name: "configured_api_docs",
+    description: "Read the saved documentation for a configured API preference by preferenceId. Use this before configured_api_fetch when you need the exact auth placement, params, endpoint shape, or request examples from the user's saved docs.",
+    readonly: true,
+    timeoutMs: 0,
+    maxResultChars: 20_000,
+    inputSchema: {
+      type: "object",
+      properties: {
+        preferenceId: { type: "string", description: "Saved preference entry id to inspect" },
+      },
+      required: ["preferenceId"],
+    },
+    validate(input) {
+      if (typeof input.preferenceId !== "string" || !input.preferenceId.trim()) {
+        return fail("preferenceId must be a non-empty string");
+      }
+
+      return ok({
+        preferenceId: input.preferenceId.trim(),
+      });
+    },
+    execute(input, context) {
+      return executeConfiguredApiDocs(input as ConfiguredApiDocsInput, context, 20_000);
+    },
+  },
+  {
+    name: "configured_api_fetch",
+    description: "Use a saved API preference by preferenceId. This fetches a URL with stored API keys attached server-side by replacing placeholders like {{default}} in the URL, headers, or body. It returns the API response plus a reusable request_template for the final widget. Prefer this before web_search when a configured API is relevant.",
+    readonly: true,
+    timeoutMs: 10_000,
+    maxResultChars: 20_000,
+    inputSchema: {
+      type: "object",
+      properties: {
+        preferenceId: { type: "string", description: "Saved preference entry id to use" },
+        url: { type: "string", description: "Full API URL. May include placeholders like {{default}}." },
+        method: {
+          type: "string",
+          description: "HTTP method. One of GET, POST, PUT, PATCH, DELETE. Defaults to GET.",
+        },
+        headers: {
+          type: "object",
+          description: "Optional string headers. Values may include placeholders like {{default}}.",
+          additionalProperties: true,
+        },
+        body: {
+          type: "string",
+          description: "Optional raw request body. May include placeholders like {{default}}.",
+        },
+        prompt: {
+          type: "string",
+          description: "Optional extraction prompt describing what to pull from the response.",
+        },
+      },
+      required: ["preferenceId", "url"],
+    },
+    validate(input) {
+      if (typeof input.preferenceId !== "string" || !input.preferenceId.trim()) {
+        return fail("preferenceId must be a non-empty string");
+      }
+      if (typeof input.url !== "string" || !input.url.trim()) {
+        return fail("url must be a non-empty string");
+      }
+      if (!/^https?:\/\//i.test(input.url.trim())) {
+        return fail("url must start with http:// or https://");
+      }
+
+      let headers: Record<string, string> | undefined;
+      if (input.headers !== undefined) {
+        headers = normalizeStringRecord(input.headers);
+        if (!headers) {
+          return fail("headers must be an object with string values");
+        }
+      }
+
+      if (input.method !== undefined && typeof input.method !== "string") {
+        return fail("method must be a string when provided");
+      }
+      const method = typeof input.method === "string" ? input.method.trim().toUpperCase() : "GET";
+      if (!ALLOWED_HTTP_METHODS.has(method)) {
+        return fail("method must be one of GET, POST, PUT, PATCH, DELETE");
+      }
+
+      if (input.body !== undefined && typeof input.body !== "string") {
+        return fail("body must be a string when provided");
+      }
+      if (input.prompt !== undefined && typeof input.prompt !== "string") {
+        return fail("prompt must be a string when provided");
+      }
+
+      return ok({
+        preferenceId: input.preferenceId.trim(),
+        url: input.url.trim(),
+        method,
+        headers,
+        body: typeof input.body === "string" ? input.body : undefined,
+        prompt: typeof input.prompt === "string" && input.prompt.trim()
+          ? input.prompt.trim()
+          : undefined,
+      });
+    },
+    execute(input, context) {
+      return executeConfiguredApiFetch(input as ConfiguredApiFetchInput, context, 20_000);
+    },
+  },
+  {
     name: "ask_user",
     description: "Ask the user a single clarification question when the request is ambiguous or missing critical information.",
     readonly: false,
@@ -812,8 +1147,14 @@ export const agentTools: Array<
   },
 ];
 
+function isVisibleAgentTool(name: string): boolean {
+  return !name.startsWith("configured_api_");
+}
+
 export function getAnthropicTools(): Anthropic.Messages.Tool[] {
-  return agentTools.map((tool) => ({
+  return agentTools
+    .filter((tool) => isVisibleAgentTool(tool.name))
+    .map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: tool.inputSchema as Anthropic.Messages.Tool["input_schema"],
@@ -821,7 +1162,9 @@ export function getAnthropicTools(): Anthropic.Messages.Tool[] {
 }
 
 export function getOpenAITools(): OpenAIChatTool[] {
-  return agentTools.map((tool) => ({
+  return agentTools
+    .filter((tool) => isVisibleAgentTool(tool.name))
+    .map((tool) => ({
     type: "function",
     function: {
       name: tool.name,

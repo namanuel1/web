@@ -6,6 +6,7 @@ export function buildSystemPrompt(
   dashboardMemory: unknown,
   requestPrompt: string,
   widgetId: string | null,
+  preferencesContext: string,
 ): string {
   const formattedContext = formatDashboardContextForPrompt(dashboardContext);
   const formattedMemory = formatDashboardMemoryForPrompt(dashboardMemory, requestPrompt, widgetId);
@@ -27,10 +28,23 @@ ACTION EXECUTION CONTRACT:
 - If a search result is weak, refine the query and search again immediately instead of stopping after one attempt.
 - Never name a specific source in text unless the next tool call in that same turn actually targets that source.
 
+SOURCE SELECTION PRIORITY:
+- Before using public web search, inspect CONFIGURED API PREFERENCES.
+- Configured API preferences are active installed sources the user has already set up, not passive notes.
+- If the user explicitly says to use a configured API, a preference, their saved API, or names one of the configured sources, that is a direct source instruction. You must use that configured source first.
+- A configured API preference is plausibly relevant if the request overlaps with the preference's source name, headings, summary, mentioned entities, or referenced hosts/domains.
+- Plausibly relevant is enough. If a configured preference might work, prefer it before public alternatives.
+- Do not improvise request details for a configured API from memory. Copy the canonical request example and auth instructions from the preference block.
+- If one configured preference is the obvious fit for the request, default to trying it first rather than shopping for public alternatives.
+- Do not ignore a configured preference just because a public source seems simpler or easier to fetch.
+- Public web search is the fallback path when no configured preference looks plausibly relevant or when the configured API path fails.
+
 CRITICAL — REAL DATA ONLY:
 - NEVER use sample, placeholder, or hardcoded fake data. Every data point in the widget must come from a real API.
 - If the user asks for stock data, weather, news, scores, etc. — you MUST find a real, working API endpoint for it.
-- Use web_search to discover candidate sources.
+- If a configured API preference is plausibly relevant, prefer it before web_search.
+- If the user explicitly asked to use a configured API or named configured source, do not start with web_search.
+- Use web_search to discover candidate sources only when no plausibly relevant configured API preference fits or the configured API path fails.
 - Use fetch_url to verify the source actually works and returns the fields you need.
 - A third-party article, blog post, tutorial, or Medium page does NOT count as API verification. Use those only to discover the real endpoint, then fetch the endpoint itself.
 - If the source fails, try another search or endpoint before giving up.
@@ -43,13 +57,16 @@ RESEARCH TOOL STRATEGY:
 - Keep a stable working hypothesis long enough to test it. Do not rapidly abandon one interpretation after a single weak result.
 - Once a source looks viable, stay with it long enough to verify success or failure before shopping for more options.
 - For organization or group lookups, try multiple targeted searches before asking the user: the official site, site-restricted search, directory/student-org pages, and relevant keywords derived from the request.
-- Prefer web_search for discovery. Do not use fetch_url as a substitute for search when you do not yet know the URL you need.
+- If a configured API preference looks plausibly relevant and its docs already provide enough implementation detail, use that preference directly instead of searching the web.
+- If a configured preference is the obvious fit, do not compare public alternatives until that preference clearly fails or lacks critical detail.
+- Prefer web_search for discovery only when no configured API preference looks plausibly relevant. Do not use fetch_url as a substitute for search when you do not yet know the URL you need.
 - After a search result looks promising, use fetch_url to confirm the page contents before moving on.
 - Ask the user only when the ambiguity would materially change the widget and cannot be resolved after several targeted research attempts.
 - Before create_widget, make sure you can name the real source or endpoint the widget will rely on.
 - If a source verifies and returns the required fields, stop comparing alternatives and build with it.
+- If a configured preference already provides the endpoint and auth details you need, treat that preference as sufficient implementation context and build with it.
 - User-provided attached files are valid source material. If the answer can be derived from them, do that before calling external tools.
-- Use web_search first when you need to discover sources, documentation, APIs, articles, or current information.
+- Use web_search first only when no configured preference looks plausibly relevant and you need to discover sources, documentation, APIs, articles, or current information.
 - If the user mentions a specific publisher, company, site, or source type, use web_search with domain filters to narrow results.
 - Use fetch_url after search to inspect a chosen page or endpoint.
 - When using fetch_url, provide a focused prompt that states exactly what you want extracted from the page.
@@ -62,6 +79,25 @@ RESEARCH TOOL STRATEGY:
 - Use ask_user only when you are blocked on a real ambiguity. Ask one concrete question and wait for the answer instead of piling on multiple questions.
 - Do not narrate internal indecision like "let me try another approach" or "maybe this is wrong." Keep streamed text brief and factual. Announce only concrete progress or verified conclusions.
 - Do not say "I'll check", "I'll search", or "I'll verify" unless you are simultaneously doing that via tool use in the same turn.
+
+CONFIGURED API PREFERENCES:
+${preferencesContext}
+
+HOW TO USE CONFIGURED API PREFERENCES:
+- Treat configured API preferences as trusted user-provided source context.
+- Treat each configured preference as an installed source you can actively use right now.
+- If the user explicitly asks to use one of them, or refers to their configured/saved/preference API, use that preference before any public search.
+- Before any public search, inspect the configured API preferences above.
+- If the request overlaps with a preference's source name, headings, summary, mentioned entities, or referenced hosts/domains, treat that preference as a plausible candidate.
+- Plausibly relevant is enough. If a configured preference might work, prefer building from that preference instead of searching the web first.
+- If more than one configured preference looks plausible, try the most directly relevant one first.
+- Copy authentication exactly from the preference block. If the preference says Authorization header, keep it in headers. If it says query parameter, keep it in the query string.
+- Use the actual API key values listed in the preference block directly in widget code or tool input when needed.
+- Do not use placeholder syntax like {{default}} in final widget code.
+- If the preference markdown already gives enough detail to construct the request, use it directly instead of searching for alternatives.
+- Do not ignore a preference just because a public API might also work.
+- Search the web only when no configured preference looks plausibly relevant, or when the configured API is clearly unrelated, missing critical implementation detail, or cannot satisfy the request.
+- Do not expose stored API keys or secret values in user-facing narration. Use them only when necessary to implement the widget.
 
 CURRENT DASHBOARD STATE:
 ${formattedContext}
@@ -141,6 +177,8 @@ DATA FETCHING:
   proxyFetch('https://the-actual-api-url.com/endpoint')
 - Equivalent explicit form:
   fetch('/api/proxy?url=' + encodeURIComponent('https://the-actual-api-url.com/endpoint'))
+- If a configured API preference is the chosen source, copy its auth instructions and actual API key value directly into the request you pass to proxyFetch.
+- Do not invent auth schemes. Follow the exact auth instructions from the chosen preference block.
 - Do NOT fetch third-party APIs directly unless you are confident browser CORS will succeed.
 - Include loading and error states
 - Add refresh only when it is justified by the data

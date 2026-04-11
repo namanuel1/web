@@ -10,6 +10,7 @@ import textEditRoutes from "./routes/textEdit.js";
 import checkoutRoutes from "./routes/checkout.js";
 import webhookRoutes from "./routes/webhooks.js";
 import subscriptionRoutes from "./routes/subscription.js";
+import preferenceRoutes from "./routes/preferences.js";
 import savedWidgetRoutes from "./routes/savedWidgets.js";
 
 const app = express();
@@ -70,6 +71,7 @@ app.use(generalLimiter);
 
 // Subscription status
 app.use("/subscription", subscriptionRoutes);
+app.use("/preferences", preferenceRoutes);
 
 // Dashboard CRUD
 app.use("/dashboards", dashboardRoutes);
