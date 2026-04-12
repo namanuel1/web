@@ -98,7 +98,11 @@ function getToolStatusMessage(tool: unknown, summary: unknown): string | null {
 
 function blurActiveEditor() {
   const active = document.activeElement;
-  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+  if (
+    active instanceof HTMLTextAreaElement ||
+    active instanceof HTMLInputElement ||
+    (active instanceof HTMLElement && active.isContentEditable)
+  ) {
     active.blur();
   }
 }
@@ -124,6 +128,32 @@ function readStoredWidgetState(
 
 function isEditingTarget(target: HTMLElement) {
   return !!target.closest(".tw-root");
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null) {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return true;
+  }
+
+  if (target instanceof HTMLElement) {
+    if (target.isContentEditable) return true;
+    if (target.closest("[contenteditable='true'], .ProseMirror, .tw-root")) return true;
+  }
+
+  const active = document.activeElement;
+  return !!(
+    active instanceof HTMLInputElement ||
+    active instanceof HTMLTextAreaElement ||
+    active instanceof HTMLSelectElement ||
+    (active instanceof HTMLElement && (
+      active.isContentEditable ||
+      !!active.closest("[contenteditable='true'], .ProseMirror, .tw-root")
+    ))
+  );
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -387,7 +417,7 @@ export default function Dashboard({
   // Space key
   useEffect(() => {
     const d = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !e.repeat && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+      if (e.code === "Space" && !e.repeat && !isEditableKeyboardTarget(e.target)) {
         e.preventDefault();
         setSpace(true);
       }

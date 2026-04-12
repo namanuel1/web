@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
@@ -23,7 +23,7 @@ export function RichTextEditor({
   autoFocus,
   onAutoFocusDone,
 }: RichTextEditorProps) {
-  const initialContent = useRef(content);
+  const [initialContent] = useState(content);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const editor = useEditor({
@@ -39,10 +39,18 @@ export function RichTextEditor({
       Underline,
       Placeholder.configure({ placeholder }),
     ],
-    content: initialContent.current || "",
+    content: initialContent || "",
     editorProps: {
       attributes: {
         class: "tiptap-canvas focus:outline-none",
+      },
+      handleDOMEvents: {
+        keydown: (_view, event) => {
+          if (event.code === "Space") {
+            event.stopPropagation();
+          }
+          return false;
+        },
       },
     },
     onUpdate: ({ editor: ed }) => {
