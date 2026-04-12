@@ -1046,7 +1046,7 @@ html:has(.canvas) body {
 
 .cmd {
   position: fixed;
-  bottom: 32px;
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 10000;
@@ -1523,6 +1523,12 @@ html:has(.canvas) body {
   padding-right: 2px;
 }
 
+.preferences-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .preferences-file-list::-webkit-scrollbar,
 .preferences-editor-body::-webkit-scrollbar,
 .preferences-key-list::-webkit-scrollbar {
@@ -1563,6 +1569,39 @@ html:has(.canvas) body {
   border-color: var(--preferences-border);
   background: var(--preferences-active);
   color: var(--accent);
+}
+
+.preferences-file-remove {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--white-muted);
+  font-size: 16px;
+  line-height: 1;
+  opacity: .72;
+  transition:
+    border-color .16s var(--ease),
+    background .16s var(--ease),
+    color .16s var(--ease),
+    opacity .16s var(--ease);
+}
+
+.preferences-file-row:hover .preferences-file-remove,
+.preferences-file-remove:focus-visible {
+  opacity: 1;
+}
+
+.preferences-file-remove:hover,
+.preferences-file-remove:focus-visible {
+  border-color: var(--preferences-border-strong);
+  background: var(--preferences-hover);
+  color: rgba(255,255,255,.82);
 }
 
 .preferences-file-icon {
@@ -2813,4 +2852,231 @@ html:has(.canvas) body {
 }
 .app-header-logout:hover {
   color: var(--white); border-color: rgba(255,255,255,.2);
+}
+
+.tw-root-readonly {
+  cursor: default;
+}
+
+.tw-root-readonly:active {
+  cursor: default;
+}
+
+.shared-dashboard-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.shared-dashboard-empty-card {
+  width: min(100%, 420px);
+  padding: 28px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 24px;
+  background: rgba(14, 18, 15, .86);
+  box-shadow: 0 18px 56px rgba(0, 0, 0, .3);
+}
+
+.shared-dashboard-empty-title {
+  color: rgba(250, 246, 238, .96);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -.04em;
+}
+
+.shared-dashboard-empty-copy {
+  margin-top: 10px;
+  color: rgba(255, 255, 255, .52);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.shared-readonly-badge {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 220;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 11px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 999px;
+  background: rgba(var(--surface-rgb), 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, .58);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.share-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+}
+
+.share-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: rgba(7, 9, 7, .62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.share-dialog-card {
+  position: absolute;
+  top: 72px;
+  right: calc(12px + 64px + 8px);
+  width: min(100vw - 24px, 420px);
+  padding: 20px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 22px;
+  background: rgba(16, 20, 16, .94);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, .34);
+}
+
+.dashboard-share-trigger {
+  position: fixed;
+  top: 12px;
+  right: calc(12px + 64px + 8px);
+  z-index: 220;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  padding: 6px 11px;
+  justify-content: center;
+  gap: 0;
+}
+
+.dashboard-share-trigger-active {
+  color: var(--accent);
+  border-color: rgba(225, 202, 150, .18);
+}
+
+.dashboard-share-icon {
+  flex-shrink: 0;
+}
+
+.share-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.share-dialog-title {
+  color: rgba(250, 246, 238, .96);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.03em;
+}
+
+.share-dialog-subtitle {
+  margin-top: 6px;
+  color: rgba(255, 255, 255, .5);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.share-dialog-close {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .03);
+  color: rgba(255, 255, 255, .56);
+}
+
+.share-dialog-label {
+  display: block;
+  margin-top: 18px;
+  color: rgba(225, 202, 150, .78);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.share-dialog-input {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .03);
+  color: rgba(250, 246, 238, .86);
+  font-size: 13px;
+}
+
+.share-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.share-dialog-action {
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .03);
+  color: rgba(255, 255, 255, .74);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    border-color .16s var(--ease),
+    color .16s var(--ease),
+    background .16s var(--ease);
+}
+
+.share-dialog-action:hover {
+  border-color: rgba(225, 202, 150, .22);
+  color: rgba(250, 246, 238, .94);
+}
+
+.share-dialog-action:disabled {
+  opacity: .6;
+}
+
+.share-dialog-action-primary {
+  border-color: rgba(225, 202, 150, .22);
+  background: rgba(225, 202, 150, .12);
+  color: var(--accent);
+}
+
+.share-dialog-action-danger:hover {
+  border-color: rgba(239, 68, 68, .24);
+  color: #fca5a5;
+}
+
+.share-dialog-empty,
+.share-dialog-loading,
+.share-dialog-message {
+  margin-top: 18px;
+  color: rgba(255, 255, 255, .58);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .share-dialog-card {
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+  }
+
+  .dashboard-share-trigger {
+    right: calc(12px + 64px + 8px);
+  }
 }

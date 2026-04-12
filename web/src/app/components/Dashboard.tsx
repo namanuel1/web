@@ -63,6 +63,9 @@ interface DashboardProps {
   initialWidgetState?: Record<string, Record<string, unknown>>;
   initialCanvasInk?: CanvasInkStroke[];
   initialMemory?: DashboardMemory;
+  readOnly?: boolean;
+  widgetProxyBaseUrl?: string;
+  widgetStorageNamespace?: string;
 }
 
 type ClarificationState = {
@@ -226,9 +229,13 @@ export default function Dashboard({
   initialWidgetState,
   initialCanvasInk,
   initialMemory,
+  readOnly = false,
+  widgetProxyBaseUrl,
+  widgetStorageNamespace,
 }: DashboardProps) {
   const user = useAuthStore((s) => s.user);
   const { subscription, loading: subscriptionLoading } = useSubscription(user?.uid || null);
+  const noop = useCallback(() => {}, []);
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
   const [canvasInk, setCanvasInk] = useState<CanvasInkStroke[]>(initialCanvasInk || []);
@@ -285,6 +292,10 @@ export default function Dashboard({
   useEffect(() => { setMounted(true); }, []);
 
   const loadSavedWidgets = useCallback(async () => {
+    if (readOnly) {
+      setSavedWidgets([]);
+      return;
+    }
     setSavedWidgetsLoading(true);
     try {
       const data = await apiGet<SavedWidgetsResponse>("/saved-widgets");
@@ -294,11 +305,12 @@ export default function Dashboard({
     } finally {
       setSavedWidgetsLoading(false);
     }
-  }, []);
+  }, [readOnly]);
 
   useEffect(() => {
+    if (readOnly) return;
     void loadSavedWidgets();
-  }, [loadSavedWidgets]);
+  }, [loadSavedWidgets, readOnly]);
 
   useEffect(() => {
     if (!toolbarOpen) return;
@@ -330,7 +342,7 @@ export default function Dashboard({
   const widgetsRef = useRef(widgets);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || readOnly) return;
     widgetsRef.current = widgets;
     localStorage.setItem(STORAGE, JSON.stringify(widgets));
 
@@ -345,10 +357,11 @@ export default function Dashboard({
     return () => {
       if (pendingSave.current) clearTimeout(pendingSave.current);
     };
-  }, [widgets, canvasInk, dashboardId, mounted]);
+  }, [widgets, canvasInk, dashboardId, mounted, readOnly]);
 
   // Flush pending save on unmount (navigating away from dashboard)
   useEffect(() => {
+    if (readOnly) return;
     return () => {
       if (pendingSave.current) {
         clearTimeout(pendingSave.current);
@@ -358,7 +371,7 @@ export default function Dashboard({
         );
       }
     };
-  }, [dashboardId]);
+  }, [dashboardId, readOnly]);
 
   const recordActivity = useCallback(async (activity: ActivitySummary) => {
     const nextMemory = appendActivity(memoryRef.current, activity);
@@ -482,6 +495,17 @@ export default function Dashboard({
     const ws = wRef.current;
     const p = pRef.current;
     const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".ink-controls");
+    const isInteractive = t.closest("input, textarea, select, button, a, [contenteditable]");
+
+    if (readOnly) {
+      if ((e.button === 1 || !t.closest("[data-wid]")) && !isOverlay && !isInteractive) {
+        ix.current = { t: "pan", sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
+        setActing(true);
+        vp.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      }
+      return;
+    }
 
     if (inkTool === "pen") {
       if (e.button !== 0 && e.pointerType !== "pen") return;
@@ -536,7 +560,6 @@ export default function Dashboard({
     const dh = t.closest("[data-drag]");
     const ww = t.closest("[data-wid]");
     const isBar = !!dh;
-    const isInteractive = t.closest("input, textarea, select, button, a, [contenteditable]");
     const isCard = !!ww && !t.closest("iframe") && !dh && !isInteractive;
 
     if ((isBar || isCard) && !spRef.current) {
@@ -558,7 +581,7 @@ export default function Dashboard({
       vp.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
-  }, [getWorldPoint, inkTool]);
+  }, [getWorldPoint, inkTool, readOnly]);
 
   const move = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const activeStroke = inkGesture.current;
@@ -1385,29 +1408,34 @@ export default function Dashboard({
           <div
             key={w.id}
             data-wid={w.id}
-            className={`w-wrap ${w.type === "text" ? "w-wrap-text" : ""} ${selId === w.id ? "w-wrap-selected" : ""} ${dragId === w.id ? "w-wrap-dragging" : ""}`}
+            className={`w-wrap ${w.type === "text" ? "w-wrap-text" : ""} ${!readOnly && selId === w.id ? "w-wrap-selected" : ""} ${!readOnly && dragId === w.id ? "w-wrap-dragging" : ""}`}
             style={{ left: w.layout.x, top: w.layout.y, width: w.layout.w, height: w.layout.h }}
-            onClick={e => { e.stopPropagation(); setSelId(w.id); }}
+            onClick={readOnly ? undefined : (e => { e.stopPropagation(); setSelId(w.id); })}
           >
             <Widget
               widget={w}
-              isSelected={selId === w.id}
-              onEdit={edit}
-              onDelete={del}
-              onSaveTemplate={saveWidgetForLater}
-              onTextChange={updateTextWidget}
-              onRuntimeError={autoFix}
-              isFixing={fixingWidgets.has(w.id)}
-              dashboardId={dashboardId}
+              isSelected={!readOnly && selId === w.id}
+              onEdit={readOnly ? noop : edit}
+              onDelete={readOnly ? noop : del}
+              onSaveTemplate={readOnly ? undefined : saveWidgetForLater}
+              onTextChange={readOnly ? undefined : updateTextWidget}
+              onRuntimeError={readOnly ? undefined : autoFix}
+              isFixing={!readOnly && fixingWidgets.has(w.id)}
+              dashboardId={readOnly ? undefined : dashboardId}
               serverWidgetState={widgetState}
-              shouldAutoFocusText={textFocusId === w.id}
-              onTextAutoFocusDone={(id) => setTextFocusId((current) => current === id ? null : current)}
+              shouldAutoFocusText={!readOnly && textFocusId === w.id}
+              onTextAutoFocusDone={readOnly ? undefined : ((id) => setTextFocusId((current) => current === id ? null : current))}
+              readOnly={readOnly}
+              widgetProxyBaseUrl={widgetProxyBaseUrl}
+              widgetStorageNamespace={widgetStorageNamespace}
             />
-            <div className="w-resize" data-resize={w.id}>
-              <svg width="8" height="8" viewBox="0 0 8 8">
-                <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            </div>
+            {!readOnly ? (
+              <div className="w-resize" data-resize={w.id}>
+                <svg width="8" height="8" viewBox="0 0 8 8">
+                  <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </div>
+            ) : null}
           </div>
         ))}
 
@@ -1457,24 +1485,30 @@ export default function Dashboard({
       {!widgets.length && !canvasInk.length && !loading && (
         <div className="empty">
           <div className="empty-glow" />
-          <div className="empty-title">Your canvas is empty</div>
-          <div className="empty-sub">
-            {subscriptionLoading
-              ? "Checking your plan access..."
-              : hasAiAccess
-              ? "Create widgets with AI to build your"
-              : aiAccessMessage}
-            <br />
-            {subscriptionLoading
-              ? "This usually takes a moment."
-              : hasAiAccess
-              ? "financial research dashboard"
-              : "Open billing to unlock the prompt bar."}
-          </div>
-          <div className="empty-keys">
-            <span className="key">⌘K</span>
-            <span style={{ color: "var(--white-muted)", fontSize: 12 }}>to create</span>
-          </div>
+          <div className="empty-title">{readOnly ? "Shared dashboard is empty" : "Your canvas is empty"}</div>
+          {readOnly ? (
+            <div className="empty-sub">This shared dashboard does not contain any widgets yet.</div>
+          ) : (
+            <>
+              <div className="empty-sub">
+                {subscriptionLoading
+                  ? "Checking your plan access..."
+                  : hasAiAccess
+                  ? "Create widgets with AI to build your"
+                  : aiAccessMessage}
+                <br />
+                {subscriptionLoading
+                  ? "This usually takes a moment."
+                  : hasAiAccess
+                  ? "financial research dashboard"
+                  : "Open billing to unlock the prompt bar."}
+              </div>
+              <div className="empty-keys">
+                <span className="key">⌘K</span>
+                <span style={{ color: "var(--white-muted)", fontSize: 12 }}>to create</span>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1525,130 +1559,132 @@ export default function Dashboard({
         </button>
       </div>
 
-      <div
-        ref={inkControlsRef}
-        className="ink-controls"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          className={`ink-toggle ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
-          onClick={() => setToolbarOpen((open) => !open)}
-          aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
-          aria-expanded={toolbarOpen}
-          aria-controls="canvas-tools-panel"
-        >
-          <span className="ink-toggle-copy">
-            <span className="ink-toggle-value">Tools</span>
-          </span>
-          <span className="ink-toggle-chevron" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </span>
-        </button>
-
+      {!readOnly ? (
         <div
-          id="canvas-tools-panel"
-          className={`ink-panel ${toolbarOpen ? "ink-panel-open" : ""}`}
-          aria-hidden={!toolbarOpen}
+          ref={inkControlsRef}
+          className="ink-controls"
+          onPointerDown={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            className={`ink-tool-item ${inkTool === "select" ? "ink-tool-item-active" : ""}`}
-            onClick={() => {
-              endInkStroke();
-              if (inkTool !== "select") {
-                trackEvent("canvas_tool_change", {
-                  tool_name: "select",
-                  previous_tool_name: inkTool,
-                });
-              }
-              setInkTool("select");
-            }}
-            aria-label="Selection mode"
+            className={`ink-toggle ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
+            onClick={() => setToolbarOpen((open) => !open)}
+            aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
+            aria-expanded={toolbarOpen}
+            aria-controls="canvas-tools-panel"
           >
-            <span className="ink-tool-copy">
-              <span className="ink-tool-label">Select</span>
+            <span className="ink-toggle-copy">
+              <span className="ink-toggle-value">Tools</span>
+            </span>
+            <span className="ink-toggle-chevron" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
             </span>
           </button>
-          <button
-            type="button"
-            className={`ink-tool-item ${inkTool === "pen" ? "ink-tool-item-active" : ""}`}
-            onClick={() => {
-              if (inkTool !== "pen") {
-                trackEvent("canvas_tool_change", {
-                  tool_name: "pen",
-                  previous_tool_name: inkTool,
-                });
-              }
-              setInkTool("pen");
-              setSelId(null);
-              setEditId(null);
-              blurActiveEditor();
-            }}
-            aria-label="Pen mode"
-          >
-            <span className="ink-tool-copy">
-              <span className="ink-tool-label">Pen</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="ink-tool-item"
-            onClick={() => {
-              endInkStroke();
-              setInkTool("select");
-              createTextWidget();
-              setToolbarOpen(false);
-            }}
-            aria-label="Text annotation"
-          >
-            <span className="ink-tool-copy">
-              <span className="ink-tool-label">Text</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="ink-tool-item"
-            onClick={() => {
-              endInkStroke();
-              setInkTool("select");
-              setSavedWidgetsOpen(true);
-              setToolbarOpen(false);
-              trackEvent("saved_widgets_open", {
-                saved_widget_count: savedWidgets.length,
-              });
-            }}
-            aria-label="Saved widgets"
-          >
-            <span className="ink-tool-copy">
-              <span className="ink-tool-label">Saved</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="ink-tool-item"
-            onClick={() => {
-              endInkStroke();
-              if (canvasInk.length > 0) {
-                trackEvent("canvas_drawing_clear", {
-                  stroke_count: canvasInk.length,
-                });
-              }
-              setCanvasInk([]);
-            }}
-            aria-label="Clear drawing"
-            disabled={canvasInk.length === 0}
-          >
-            <span className="ink-tool-copy">
-              <span className="ink-tool-label">Clear</span>
-            </span>
-          </button>
-        </div>
-      </div>
 
-      {savedWidgetsOpen && (
+          <div
+            id="canvas-tools-panel"
+            className={`ink-panel ${toolbarOpen ? "ink-panel-open" : ""}`}
+            aria-hidden={!toolbarOpen}
+          >
+            <button
+              type="button"
+              className={`ink-tool-item ${inkTool === "select" ? "ink-tool-item-active" : ""}`}
+              onClick={() => {
+                endInkStroke();
+                if (inkTool !== "select") {
+                  trackEvent("canvas_tool_change", {
+                    tool_name: "select",
+                    previous_tool_name: inkTool,
+                  });
+                }
+                setInkTool("select");
+              }}
+              aria-label="Selection mode"
+            >
+              <span className="ink-tool-copy">
+                <span className="ink-tool-label">Select</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`ink-tool-item ${inkTool === "pen" ? "ink-tool-item-active" : ""}`}
+              onClick={() => {
+                if (inkTool !== "pen") {
+                  trackEvent("canvas_tool_change", {
+                    tool_name: "pen",
+                    previous_tool_name: inkTool,
+                  });
+                }
+                setInkTool("pen");
+                setSelId(null);
+                setEditId(null);
+                blurActiveEditor();
+              }}
+              aria-label="Pen mode"
+            >
+              <span className="ink-tool-copy">
+                <span className="ink-tool-label">Pen</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="ink-tool-item"
+              onClick={() => {
+                endInkStroke();
+                setInkTool("select");
+                createTextWidget();
+                setToolbarOpen(false);
+              }}
+              aria-label="Text annotation"
+            >
+              <span className="ink-tool-copy">
+                <span className="ink-tool-label">Text</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="ink-tool-item"
+              onClick={() => {
+                endInkStroke();
+                setInkTool("select");
+                setSavedWidgetsOpen(true);
+                setToolbarOpen(false);
+                trackEvent("saved_widgets_open", {
+                  saved_widget_count: savedWidgets.length,
+                });
+              }}
+              aria-label="Saved widgets"
+            >
+              <span className="ink-tool-copy">
+                <span className="ink-tool-label">Saved</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="ink-tool-item"
+              onClick={() => {
+                endInkStroke();
+                if (canvasInk.length > 0) {
+                  trackEvent("canvas_drawing_clear", {
+                    stroke_count: canvasInk.length,
+                  });
+                }
+                setCanvasInk([]);
+              }}
+              aria-label="Clear drawing"
+              disabled={canvasInk.length === 0}
+            >
+              <span className="ink-tool-copy">
+                <span className="ink-tool-label">Clear</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!readOnly && savedWidgetsOpen && (
         <div className="saved-widgets-modal" onPointerDown={(e) => e.stopPropagation()}>
           <div className="saved-widgets-backdrop" onClick={() => setSavedWidgetsOpen(false)} />
           <div className="saved-widgets-panel">
@@ -1703,24 +1739,26 @@ export default function Dashboard({
       )}
 
       {/* Command bar */}
-      <PromptBar
-        onSubmit={submit}
-        onClarificationSubmit={submitClarification}
-        isLoading={loading}
-        isAwaitingClarification={Boolean(clarification)}
-        hasFailureState={hasFailureState}
-        thinking={thinking}
-        editingWidgetId={editId}
-        editingWidgetTitle={editId ? `Editing ${widgets.find((widget) => widget.id === editId)?.title || "widget"}` : null}
-        onCancelEdit={() => setEditId(null)}
-        selectedElementLabel={selectedElementLabel}
-        onClearSelection={() => { setEditId(null); setSelId(null); }}
-        clarificationQuestion={clarification?.question ?? null}
-        aiAccessEnabled={hasAiAccess}
-        aiAccessLoading={subscriptionLoading}
-        aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
-        hasUsedTrial={subscription?.hasUsedTrial ?? false}
-      />
+      {!readOnly ? (
+        <PromptBar
+          onSubmit={submit}
+          onClarificationSubmit={submitClarification}
+          isLoading={loading}
+          isAwaitingClarification={Boolean(clarification)}
+          hasFailureState={hasFailureState}
+          thinking={thinking}
+          editingWidgetId={editId}
+          editingWidgetTitle={editId ? `Editing ${widgets.find((widget) => widget.id === editId)?.title || "widget"}` : null}
+          onCancelEdit={() => setEditId(null)}
+          selectedElementLabel={selectedElementLabel}
+          onClearSelection={() => { setEditId(null); setSelId(null); }}
+          clarificationQuestion={clarification?.question ?? null}
+          aiAccessEnabled={hasAiAccess}
+          aiAccessLoading={subscriptionLoading}
+          aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
+          hasUsedTrial={subscription?.hasUsedTrial ?? false}
+        />
+      ) : null}
     </div>
   );
 }

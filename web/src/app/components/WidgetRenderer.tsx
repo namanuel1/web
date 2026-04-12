@@ -60,28 +60,43 @@ const DEBOUNCE_API = 2000;
 const lsTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const apiTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-function readBlob(widgetId: string, serverState?: Record<string, unknown>): Record<string, unknown> {
+function buildStorageKey(widgetId: string, storageNamespace?: string): string {
+  return storageNamespace ? `ws:${storageNamespace}:${widgetId}` : `ws:${widgetId}`;
+}
+
+function readBlob(
+  widgetId: string,
+  serverState?: Record<string, unknown>,
+  storageNamespace?: string,
+): Record<string, unknown> {
+  const storageKey = buildStorageKey(widgetId, storageNamespace);
+
   // Server state is the source of truth (from Firestore)
   if (serverState && Object.keys(serverState).length > 0) {
     // Update localStorage cache with server data
     try {
-      localStorage.setItem(`ws:${widgetId}`, JSON.stringify(serverState));
+      localStorage.setItem(storageKey, JSON.stringify(serverState));
     } catch { /* ignore */ }
     return { ...serverState };
   }
 
   // Fall back to localStorage only if no server state provided
   try {
-    const raw = localStorage.getItem(`ws:${widgetId}`);
+    const raw = localStorage.getItem(storageKey);
     if (raw) return JSON.parse(raw);
   } catch { /* ignore */ }
 
   return {};
 }
 
-function writeBlob(widgetId: string, blob: Record<string, unknown>, dashboardId?: string) {
+function writeBlob(
+  widgetId: string,
+  blob: Record<string, unknown>,
+  dashboardId?: string,
+  storageNamespace?: string,
+) {
   // Write-through localStorage cache (fast)
-  const storageKey = `ws:${widgetId}`;
+  const storageKey = buildStorageKey(widgetId, storageNamespace);
   if (lsTimers.has(storageKey)) clearTimeout(lsTimers.get(storageKey)!);
   lsTimers.set(
     storageKey,
@@ -107,8 +122,13 @@ function writeBlob(widgetId: string, blob: Record<string, unknown>, dashboardId?
   }
 }
 
-function createUseWidgetState(widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>) {
-  const blobRef = { current: readBlob(widgetId, serverState) };
+function createUseWidgetState(
+  widgetId: string,
+  dashboardId?: string,
+  serverState?: Record<string, unknown>,
+  storageNamespace?: string,
+) {
+  const blobRef = { current: readBlob(widgetId, serverState, storageNamespace) };
 
   return function useWidgetState<T>(key: string, defaultValue: T): [T, (v: T | ((prev: T) => T)) => void] {
     const initial = key in blobRef.current ? (blobRef.current[key] as T) : defaultValue;
@@ -119,7 +139,7 @@ function createUseWidgetState(widgetId: string, dashboardId?: string, serverStat
         setValue((prev) => {
           const next = typeof v === "function" ? (v as (prev: T) => T)(prev) : v;
           blobRef.current[key] = next;
-          writeBlob(widgetId, { ...blobRef.current }, dashboardId);
+          writeBlob(widgetId, { ...blobRef.current }, dashboardId, storageNamespace);
           return next;
         });
       },
@@ -148,7 +168,7 @@ const BASE_SCOPE: Record<string, unknown> = {
   Chart,
 };
 
-async function buildProxyInit(init?: RequestInit): Promise<RequestInit> {
+async function buildAuthenticatedProxyInit(init?: RequestInit): Promise<RequestInit> {
   const headers = new Headers(init?.headers);
   const currentUser = getClientAuth().currentUser;
   if (currentUser && !headers.has("x-firebase-auth")) {
@@ -163,7 +183,11 @@ async function buildProxyInit(init?: RequestInit): Promise<RequestInit> {
   };
 }
 
-async function proxyFetch(input: string, init?: RequestInit): Promise<Response> {
+async function proxyFetch(
+  input: string,
+  init?: RequestInit,
+  proxyBaseUrl?: string,
+): Promise<Response> {
   let target = input;
   try {
     const parsed = new URL(input, window.location.origin);
@@ -175,24 +199,57 @@ async function proxyFetch(input: string, init?: RequestInit): Promise<Response> 
     return fetch(input, init);
   }
 
-  const proxyUrl = `/api/proxy?url=${encodeURIComponent(target)}`;
-  return fetch(proxyUrl, await buildProxyInit(init));
+  const proxyUrl = proxyBaseUrl
+    ? `${proxyBaseUrl}?url=${encodeURIComponent(target)}`
+    : `/api/proxy?url=${encodeURIComponent(target)}`;
+
+  if (proxyBaseUrl) {
+    return fetch(proxyUrl, {
+      ...init,
+      credentials: "omit",
+    });
+  }
+
+  return fetch(proxyUrl, await buildAuthenticatedProxyInit(init));
 }
 
 async function configuredFetch(
   _preferenceId: string,
   input: string,
   init?: RequestInit,
+  proxyBaseUrl?: string,
 ): Promise<Response> {
-  return proxyFetch(input, init);
+  return proxyFetch(input, init, proxyBaseUrl);
 }
 
 /* ── Compile widget code string → React component ───────────── */
 
-function compileWidget(code: string, widgetId: string, dashboardId?: string, serverState?: Record<string, unknown>): React.ComponentType | null {
+function compileWidget(
+  code: string,
+  widgetId: string,
+  dashboardId?: string,
+  serverState?: Record<string, unknown>,
+  storageNamespace?: string,
+  proxyBaseUrl?: string,
+): React.ComponentType | null {
   try {
-    const useWidgetState = createUseWidgetState(widgetId, dashboardId, serverState);
-    const scope = { ...BASE_SCOPE, useWidgetState, proxyFetch, configuredFetch };
+    const useWidgetState = createUseWidgetState(
+      widgetId,
+      dashboardId,
+      serverState,
+      storageNamespace,
+    );
+    const scope = {
+      ...BASE_SCOPE,
+      useWidgetState,
+      proxyFetch: (input: string, init?: RequestInit) =>
+        proxyFetch(input, init, proxyBaseUrl),
+      configuredFetch: (
+        preferenceId: string,
+        input: string,
+        init?: RequestInit,
+      ) => configuredFetch(preferenceId, input, init, proxyBaseUrl),
+    };
     const scopeKeys = Object.keys(scope);
     const scopeValues = Object.values(scope);
 
@@ -218,9 +275,20 @@ interface WidgetRendererProps {
   serverWidgetState?: Record<string, unknown>;
   onRuntimeError?: (error: string, code: string) => void;
   isFixing?: boolean;
+  storageNamespace?: string;
+  proxyBaseUrl?: string;
 }
 
-export default function WidgetRenderer({ code, widgetId, dashboardId, serverWidgetState, onRuntimeError, isFixing }: WidgetRendererProps) {
+export default function WidgetRenderer({
+  code,
+  widgetId,
+  dashboardId,
+  serverWidgetState,
+  onRuntimeError,
+  isFixing,
+  storageNamespace,
+  proxyBaseUrl,
+}: WidgetRendererProps) {
   const boundaryRef = useRef<WidgetErrorBoundary>(null);
   const lastCodeRef = useRef(code);
 
@@ -233,8 +301,16 @@ export default function WidgetRenderer({ code, widgetId, dashboardId, serverWidg
   }, [code]);
 
   const compiled = useMemo(
-    () => compileWidget(code, widgetId, dashboardId, serverWidgetState),
-    [code, widgetId, dashboardId, serverWidgetState],
+    () =>
+      compileWidget(
+        code,
+        widgetId,
+        dashboardId,
+        serverWidgetState,
+        storageNamespace,
+        proxyBaseUrl,
+      ),
+    [code, widgetId, dashboardId, serverWidgetState, storageNamespace, proxyBaseUrl],
   );
 
   const handleError = useCallback((err: Error) => {

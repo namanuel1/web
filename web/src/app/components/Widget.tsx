@@ -3,6 +3,7 @@
 import { useRef, useEffect, useCallback } from "react";
 import WidgetRenderer from "./WidgetRenderer";
 import { RichTextEditor } from "./ui/RichTextEditor";
+import { RichTextContent } from "./ui/RichTextContent";
 
 export interface WidgetData {
   id: string;
@@ -28,6 +29,9 @@ interface WidgetProps {
   serverWidgetState?: Record<string, Record<string, unknown>>;
   shouldAutoFocusText?: boolean;
   onTextAutoFocusDone?: (id: string) => void;
+  readOnly?: boolean;
+  widgetProxyBaseUrl?: string;
+  widgetStorageNamespace?: string;
 }
 
 /* Legacy iframe renderer for old html-based widgets */
@@ -61,6 +65,7 @@ function TextWidget({
   onChange,
   shouldAutoFocus,
   onAutoFocusDone,
+  readOnly,
 }: {
   widget: WidgetData;
   isSelected?: boolean;
@@ -68,6 +73,7 @@ function TextWidget({
   onChange?: (id: string, text: string) => void;
   shouldAutoFocus?: boolean;
   onAutoFocusDone?: (id: string) => void;
+  readOnly?: boolean;
 }) {
   const handleChange = useCallback((html: string) => {
     onChange?.(widget.id, html);
@@ -76,6 +82,14 @@ function TextWidget({
   const handleAutoFocusDone = useCallback(() => {
     onAutoFocusDone?.(widget.id);
   }, [onAutoFocusDone, widget.id]);
+
+  if (readOnly) {
+    return (
+      <div className="tw-root tw-root-readonly">
+        <RichTextContent content={widget.code} />
+      </div>
+    );
+  }
 
   return (
     <div className={`tw-root ${isSelected ? "tw-root-selected" : ""}`}>
@@ -110,6 +124,9 @@ export default function Widget({
   serverWidgetState,
   shouldAutoFocusText,
   onTextAutoFocusDone,
+  readOnly,
+  widgetProxyBaseUrl,
+  widgetStorageNamespace,
 }: WidgetProps) {
   const isReact = widget.type === "react" && widget.code;
   const isText = widget.type === "text";
@@ -121,31 +138,33 @@ export default function Widget({
   return (
     <div className={`w-card ${isText ? "w-card-text" : ""}`}>
       {!isText && (
-        <div className={`w-overlay ${isSelected ? "w-overlay-visible" : ""}`}>
-          <div className="w-chip" data-drag={widget.id}>
+        <div className={`w-overlay ${isSelected && !readOnly ? "w-overlay-visible" : ""}`}>
+          <div className="w-chip" {...(readOnly ? {} : { "data-drag": widget.id })}>
             <span className="w-title">{widget.title}</span>
           </div>
-          <div className="w-actions" onPointerDown={(e) => e.stopPropagation()}>
-            <button onClick={() => onSaveTemplate?.(widget.id)} className="w-action" title="Save for later">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                <polyline points="17 21 17 13 7 13 7 21" />
-                <polyline points="7 3 7 8 15 8" />
-              </svg>
-            </button>
-            <button onClick={() => onEdit(widget.id)} className="w-action" title="Edit widget">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-            </button>
-            <button onClick={() => onDelete(widget.id)} className="w-action w-action-del" title="Delete">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
+          {!readOnly ? (
+            <div className="w-actions" onPointerDown={(e) => e.stopPropagation()}>
+              <button onClick={() => onSaveTemplate?.(widget.id)} className="w-action" title="Save for later">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                  <polyline points="17 21 17 13 7 13 7 21" />
+                  <polyline points="7 3 7 8 15 8" />
+                </svg>
+              </button>
+              <button onClick={() => onEdit(widget.id)} className="w-action" title="Edit widget">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                </svg>
+              </button>
+              <button onClick={() => onDelete(widget.id)} className="w-action w-action-del" title="Delete">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -157,6 +176,7 @@ export default function Widget({
           onChange={onTextChange}
           shouldAutoFocus={shouldAutoFocusText}
           onAutoFocusDone={onTextAutoFocusDone}
+          readOnly={readOnly}
         />
       ) : isReact ? (
         <WidgetRenderer
@@ -166,6 +186,8 @@ export default function Widget({
           serverWidgetState={serverWidgetState?.[widget.id]}
           onRuntimeError={handleRuntimeError}
           isFixing={isFixing}
+          storageNamespace={widgetStorageNamespace}
+          proxyBaseUrl={widgetProxyBaseUrl}
         />
       ) : (
         <IframeWidget html={widget.html || widget.code || ""} />

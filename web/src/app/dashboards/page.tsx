@@ -301,7 +301,7 @@ export default function DashboardsPage() {
         className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center justify-between border-b border-white/[0.04] px-6 backdrop-blur-2xl"
         style={{ backgroundColor: "rgba(var(--black-rgb), 0.8)" }}
       >
-        <span className="text-[22px] font-bold tracking-[-0.01em] text-[#E1CA96]" style={{ fontFamily: "var(--font-pacifico)" }}>Modelitt</span>
+        <span className="text-[22px] text-[#E1CA96]" style={{ fontFamily: "var(--font-pacifico)" }}>Modelitt</span>
         <div className="flex items-center gap-2.5">
           <span className="hidden sm:block text-[12px] text-white/20">{user?.displayName || user?.email}</span>
           <button

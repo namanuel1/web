@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiPut } from "@/lib/api-client";
+import { apiDelete, apiGet, apiPut } from "@/lib/api-client";
 
 export type PreferenceApiKey = {
   name: string;
@@ -125,15 +125,21 @@ function serializePreferences(files: PreferenceFile[]): string {
   return JSON.stringify(files);
 }
 
+function deserializePreferences(snapshot: string): PreferenceFile[] {
+  return normalizePreferences(JSON.parse(snapshot || "[]"));
+}
+
 export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<PreferenceFile[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState("");
 
+  const isMutating = saving || deletingFileId !== null;
   const activeFile = useMemo(
     () => files.find((file) => file.id === activeId) ?? null,
     [activeId, files],
@@ -142,7 +148,7 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
   const activeFileName = activeFile ? `${slugify(activeFile.title)}.md` : "preferences.md";
   const statusLabel = loading
     ? "Loading"
-    : saving
+    : isMutating
     ? "Saving"
     : dirty
     ? "Unsaved"
@@ -233,6 +239,44 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
     }));
   };
 
+  const removeFileLocally = (fileId: string) => {
+    const index = files.findIndex((file) => file.id === fileId);
+    if (index === -1) return;
+
+    const next = files.filter((file) => file.id !== fileId);
+    setFiles(next);
+    setError(null);
+
+    if (activeId === fileId) {
+      const nextActive = next[index] ?? next[index - 1] ?? null;
+      setActiveId(nextActive?.id ?? null);
+    }
+  };
+
+  const removeFile = async (fileId: string) => {
+    const persistedFiles = deserializePreferences(baseline);
+    const existsOnServer = persistedFiles.some((file) => file.id === fileId);
+
+    if (!existsOnServer) {
+      removeFileLocally(fileId);
+      return;
+    }
+
+    setDeletingFileId(fileId);
+    setError(null);
+
+    try {
+      const response = await apiDelete<PreferencesResponse>(`/preferences/${encodeURIComponent(fileId)}`);
+      const normalized = normalizePreferences(response.preferences);
+      setBaseline(serializePreferences(normalized));
+      removeFileLocally(fileId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove preference");
+    } finally {
+      setDeletingFileId(null);
+    }
+  };
+
   const removeKey = (index: number) => {
     updateActiveFile((file) => ({
       ...file,
@@ -240,12 +284,19 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
     }));
   };
 
-  const save = async () => {
-    if (files.length === 0) {
-      setError("Add at least one API file before saving.");
-      return;
-    }
+  const reset = () => {
+    const snapshot = deserializePreferences(baseline);
+    setFiles(snapshot);
+    setActiveId((current) => {
+      if (current && snapshot.some((file) => file.id === current)) {
+        return current;
+      }
+      return snapshot[0]?.id ?? null;
+    });
+    setError(null);
+  };
 
+  const save = async () => {
     setSaving(true);
     setError(null);
 
@@ -297,7 +348,7 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
         <aside className="preferences-sidebar">
           <div className="preferences-sidebar-head">
             <div className="preferences-sidebar-title">Files</div>
-            <button type="button" className="preferences-add-file" onClick={addFile} aria-label="New file">
+            <button type="button" className="preferences-add-file" onClick={addFile} aria-label="New file" disabled={loading || isMutating}>
               +
             </button>
           </div>
@@ -310,24 +361,37 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
                 const isActive = file.id === activeId;
 
                 return (
-                  <button
-                    key={file.id}
-                    type="button"
-                    className={`preferences-file ${isActive ? "preferences-file-active" : ""}`}
-                    onClick={() => {
-                      setActiveId(file.id);
-                    }}
-                  >
-                    <span className="preferences-file-icon" aria-hidden="true">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M6 4.5h9l3.5 3.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V6A1.5 1.5 0 0 1 6 4.5Z" />
-                        <path d="M15 4.5V8h3.5" />
-                      </svg>
-                    </span>
-                    <span className="preferences-file-copy">
-                      <span className="preferences-file-title">{file.title}</span>
-                    </span>
-                  </button>
+                  <div key={file.id} className="preferences-file-row">
+                    <button
+                      type="button"
+                      className={`preferences-file ${isActive ? "preferences-file-active" : ""}`}
+                      onClick={() => {
+                        setActiveId(file.id);
+                      }}
+                    >
+                      <span className="preferences-file-icon" aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M6 4.5h9l3.5 3.5V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V6A1.5 1.5 0 0 1 6 4.5Z" />
+                          <path d="M15 4.5V8h3.5" />
+                        </svg>
+                      </span>
+                      <span className="preferences-file-copy">
+                        <span className="preferences-file-title">{file.title}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="preferences-file-remove"
+                      onClick={() => {
+                        void removeFile(file.id);
+                      }}
+                      aria-label={`Remove ${file.title}`}
+                      title={`Remove ${file.title}`}
+                      disabled={loading || isMutating}
+                    >
+                      &times;
+                    </button>
+                  </div>
                 );
               })
             )}
@@ -456,18 +520,8 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
                   <button
                     type="button"
                     className="preferences-secondary"
-                    onClick={() => {
-                      const snapshot = normalizePreferences(JSON.parse(baseline || "[]"));
-                      setFiles(snapshot);
-                      setActiveId((current) => {
-                        if (current && snapshot.some((file) => file.id === current)) {
-                          return current;
-                        }
-                        return snapshot[0]?.id ?? null;
-                      });
-                      setError(null);
-                    }}
-                    disabled={!dirty}
+                    onClick={reset}
+                    disabled={!dirty || loading || isMutating}
                   >
                     Reset
                   </button>
@@ -475,7 +529,7 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
                     type="button"
                     className="preferences-primary"
                     onClick={save}
-                    disabled={saving || loading || !dirty || files.length === 0}
+                    disabled={isMutating || loading || !dirty}
                   >
                     {saving ? "Saving..." : "Save"}
                   </button>
@@ -483,12 +537,34 @@ export default function PreferencesDrawer({ isOpen, onClose }: PreferencesDrawer
               </div>
             </div>
           ) : (
-            <div className="preferences-empty preferences-empty-editor">
-              <div className="preferences-empty-title">Select a file</div>
-              <button type="button" className="preferences-primary preferences-empty-action" onClick={addFile}>
-                New file
-              </button>
-            </div>
+            <>
+              <div className="preferences-empty preferences-empty-editor">
+                <div className="preferences-empty-title">{files.length === 0 ? "No files" : "Select a file"}</div>
+                <button type="button" className="preferences-primary preferences-empty-action" onClick={addFile} disabled={loading || isMutating}>
+                  New file
+                </button>
+              </div>
+              <div className="preferences-footer">
+                <div className="preferences-footer-actions">
+                  <button
+                    type="button"
+                    className="preferences-secondary"
+                    onClick={reset}
+                    disabled={!dirty || loading || isMutating}
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    className="preferences-primary"
+                    onClick={save}
+                    disabled={isMutating || loading || !dirty}
+                  >
+                    {saving ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </section>
       </div>

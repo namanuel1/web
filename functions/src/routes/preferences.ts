@@ -14,6 +14,17 @@ const MAX_KEY_NAME_LENGTH = 120;
 const MAX_KEY_VALUE_LENGTH = 8_192;
 const KEY_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
+async function writePreferences(uid: string, email: string | null, preferences: ReturnType<typeof normalizePreferences>) {
+  await db().collection("users").doc(uid).set(
+    {
+      email,
+      preferences,
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+}
+
 router.get("/", async (req, res) => {
   const { uid } = req.user!;
   const doc = await db().collection("users").doc(uid).get();
@@ -78,16 +89,37 @@ router.put("/", async (req, res) => {
     }
   }
 
-  await db().collection("users").doc(uid).set(
-    {
-      email,
-      preferences: normalized,
-      updatedAt: FieldValue.serverTimestamp(),
-    },
-    { merge: true },
-  );
+  await writePreferences(uid, email, normalized);
 
   res.json({ preferences: normalized });
+});
+
+router.delete("/:preferenceId", async (req, res) => {
+  const { uid, email } = req.user!;
+  const preferenceId = typeof req.params.preferenceId === "string" ? req.params.preferenceId.trim() : "";
+
+  if (!preferenceId) {
+    res.status(400).json({ error: "preferenceId is required" });
+    return;
+  }
+
+  const doc = await db().collection("users").doc(uid).get();
+  if (!doc.exists) {
+    res.json({ preferences: [] });
+    return;
+  }
+
+  const data = doc.data() ?? {};
+  const current = normalizePreferences(data.preferences);
+  const next = current.filter((preference) => preference.id !== preferenceId);
+
+  if (next.length === current.length) {
+    res.json({ preferences: current });
+    return;
+  }
+
+  await writePreferences(uid, email, next);
+  res.json({ preferences: next });
 });
 
 export default router;

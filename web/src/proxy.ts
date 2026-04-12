@@ -5,6 +5,7 @@ const PUBLIC_PATHS = ["/", "/login", "/register"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isShareRoute = pathname === "/share" || pathname.startsWith("/share/");
 
   // Skip static files and API routes
   if (
@@ -31,7 +32,7 @@ export function proxy(request: NextRequest) {
   }
 
   // Unauthenticated user on protected route → redirect to login
-  if (!hasAuthCookie && !PUBLIC_PATHS.includes(pathname)) {
+  if (!hasAuthCookie && !PUBLIC_PATHS.includes(pathname) && !isShareRoute) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 

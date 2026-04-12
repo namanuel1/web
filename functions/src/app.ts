@@ -12,6 +12,7 @@ import webhookRoutes from "./routes/webhooks.js";
 import subscriptionRoutes from "./routes/subscription.js";
 import preferenceRoutes from "./routes/preferences.js";
 import savedWidgetRoutes from "./routes/savedWidgets.js";
+import publicShareRoutes from "./routes/publicShares.js";
 
 const app = express();
 
@@ -27,8 +28,7 @@ app.use(
       "http://localhost:3001",
     ],
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
 
@@ -64,6 +64,7 @@ app.get("/health", (_req, res) => {
 
 // Checkout routes require their own auth (Bearer token verified in handler)
 app.use("/checkout", checkoutRoutes);
+app.use("/public/shares", publicShareRoutes);
 
 // All other routes require authentication
 app.use(requireAuth);
