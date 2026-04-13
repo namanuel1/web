@@ -1048,7 +1048,7 @@ html:has(.canvas) body {
    ═══════════════════════════════════════ */
 
 .cmd {
-  position: absolute;
+  position: fixed;
   bottom: calc(32px + env(safe-area-inset-bottom, 0px) + var(--visual-viewport-offset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
@@ -1141,6 +1141,7 @@ html:has(.canvas) body {
   box-shadow:
     0 4px 16px rgba(0, 0, 0, .35),
     inset 0 .5px 0 rgba(225, 202, 150, .05);
+  touch-action: manipulation;
 }
 .cmd-pill:hover {
   background: rgba(43, 54, 43, .85);
@@ -1177,6 +1178,7 @@ html:has(.canvas) body {
     0 0 60px rgba(225, 202, 150, .03),
     inset 0 .5px 0 rgba(225, 202, 150, .06);
   animation: cmd-in .25s var(--ease-spring);
+  touch-action: manipulation;
 }
 
 .cmd-open-drop {

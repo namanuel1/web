@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import PreferencesDrawer from "./PreferencesDrawer";
 import { trackEvent } from "@/lib/analytics/client";
 
@@ -256,6 +256,7 @@ export default function PromptBar({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -264,6 +265,10 @@ export default function PromptBar({
   const hasSelectedContext = Boolean(editingWidgetId || selectedElementLabel);
   const aiLocked = !aiAccessLoading && !aiAccessEnabled;
   const inputDisabled = isLoading || isReadingFiles || aiAccessLoading;
+
+  useEffect(() => {
+    setPortalHost(document.body);
+  }, []);
 
   const focusInput = useCallback(() => {
     const input = inputRef.current;
@@ -411,8 +416,10 @@ export default function PromptBar({
     ? "Open prompt..."
     : "Create widget...";
 
+  if (!portalHost) return null;
+
   if (!open) {
-    return (
+    return createPortal(
       <div className="cmd" ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
         <button
           type="button"
@@ -436,11 +443,12 @@ export default function PromptBar({
           {!aiLocked && !aiAccessLoading && <span className="key">⌘K</span>}
         </button>
         <PreferencesDrawer isOpen={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
-      </div>
+      </div>,
+      portalHost,
     );
   }
 
-  return (
+  return createPortal(
     <div className="cmd" ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
       <button
         type="button"
@@ -614,6 +622,7 @@ export default function PromptBar({
       </>
 
       <PreferencesDrawer isOpen={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
-    </div>
+    </div>,
+    portalHost,
   );
 }
