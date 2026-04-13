@@ -1429,6 +1429,19 @@ html:has(.canvas) body {
   line-height: 1.3;
 }
 
+.cmd-inline-note {
+  margin-top: 8px;
+  padding: 10px 12px;
+  width: min(540px, calc(100vw - 24px));
+  min-width: 0;
+  background: rgba(225, 202, 150, .08);
+  border: 1px solid rgba(225, 202, 150, .12);
+  border-radius: 12px;
+  color: rgba(255, 255, 255, .72);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .preferences-panel {
   position: absolute;
   left: -8px;
@@ -2542,17 +2555,18 @@ html:has(.canvas) body {
 @media (max-width: 640px) {
   .cmd {
     left: 50%;
-    transform: translateX(calc(-50% + 14px));
+    transform: translateX(calc(-50% + 20px));
     bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--visual-viewport-offset-bottom, 0px));
   }
 
   .cmd-pill,
   .cmd-open,
   .cmd-thinking,
+  .cmd-inline-note,
   .cmd-inline-error,
   .cmd-gate-card {
-    width: min(540px, calc(100vw - 76px));
-    max-width: calc(100vw - 76px);
+    width: min(540px, calc(100vw - 84px));
+    max-width: calc(100vw - 84px);
   }
 
   .cmd-input {
