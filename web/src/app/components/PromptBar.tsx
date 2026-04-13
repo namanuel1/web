@@ -265,6 +265,7 @@ export default function PromptBar({
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const gateRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const openedAtRef = useRef(0);
   const hasSelectedContext = Boolean(editingWidgetId || selectedElementLabel);
@@ -297,6 +298,12 @@ export default function PromptBar({
       setMobileGateOpen(false);
     }
   }, [aiLocked, isMobileViewport]);
+
+  useEffect(() => {
+    if (preferencesOpen) {
+      setMobileGateOpen(false);
+    }
+  }, [preferencesOpen]);
 
   const focusInput = useCallback(() => {
     const input = inputRef.current;
@@ -383,6 +390,7 @@ export default function PromptBar({
 
     const fn = (e: PointerEvent) => {
       if (wrapRef.current?.contains(e.target as Node)) return;
+      if (gateRef.current?.contains(e.target as Node)) return;
       setMobileGateOpen(false);
     };
 
@@ -456,6 +464,40 @@ export default function PromptBar({
     ? "Open prompt..."
     : "Create widget...";
   const showGateCard = aiLocked && (!isMobileViewport || mobileGateOpen);
+  const gateCard = (
+    <div className="cmd-gate-card">
+      {isMobileViewport ? (
+        <div className="cmd-gate-mobile-head">
+          <div className="cmd-gate-badge">AI Access</div>
+          <button
+            type="button"
+            className="cmd-gate-close"
+            onClick={() => setMobileGateOpen(false)}
+            aria-label="Close pricing options"
+          >
+            &times;
+          </button>
+        </div>
+      ) : (
+        <div className="cmd-gate-badge">AI Access</div>
+      )}
+      <div className="cmd-gate-topline">
+        {aiAccessMessage || "Choose a plan to unlock AI dashboard features."}
+      </div>
+      <div className="cmd-gate-subtext">
+        Subscribe below to go straight to Stripe checkout.
+      </div>
+      <div className="mt-4">
+        <PlanPicker
+          hasUsedTrial={hasUsedTrial}
+          checkoutOrigin="dashboard_gate"
+          sourceSurface="dashboard_plan_picker"
+          ctaName="dashboard_subscribe"
+          compact={isMobileViewport}
+        />
+      </div>
+    </div>
+  );
 
   if (!portalHost) return null;
 
@@ -490,7 +532,8 @@ export default function PromptBar({
   }
 
   return createPortal(
-    <div className={`cmd ${isMobileViewport ? "cmd-mobile" : ""}`} ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
+    <>
+      <div className={`cmd ${isMobileViewport ? "cmd-mobile" : ""}`} ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
       <button
         type="button"
         className={`cmd-pref ${preferencesOpen ? "cmd-pref-open" : ""}`}
@@ -547,13 +590,16 @@ export default function PromptBar({
         {/* Input bar */}
         <div
           className={`cmd-open ${isDragOver ? "cmd-open-drop" : ""}`}
-          onPointerDownCapture={() => {
+          onPointerDownCapture={(event) => {
             if (isMobileViewport && aiLocked) {
+              event.preventDefault();
               setMobileGateOpen(true);
             }
           }}
-          onFocusCapture={() => {
+          onFocusCapture={(event) => {
             if (isMobileViewport && aiLocked) {
+              event.preventDefault();
+              inputRef.current?.blur();
               setMobileGateOpen(true);
             }
           }}
@@ -646,6 +692,7 @@ export default function PromptBar({
             }
             className="cmd-input"
             disabled={inputDisabled}
+            readOnly={isMobileViewport && aiLocked}
             autoFocus={!isMobileViewport}
           />
           <button
@@ -664,30 +711,22 @@ export default function PromptBar({
             )}
           </button>
         </div>
-        {showGateCard ? (
-          <div className="cmd-gate-card">
-            <div className="cmd-gate-badge">AI Access</div>
-            <div className="cmd-gate-topline">
-              {aiAccessMessage || "Choose a plan to unlock AI dashboard features."}
-            </div>
-            <div className="cmd-gate-subtext">
-              Subscribe below to go straight to Stripe checkout.
-            </div>
-            <div className="mt-4">
-              <PlanPicker
-                hasUsedTrial={hasUsedTrial}
-                checkoutOrigin="dashboard_gate"
-                sourceSurface="dashboard_plan_picker"
-                ctaName="dashboard_subscribe"
-              />
-            </div>
-          </div>
-        ) : null}
+        {!isMobileViewport && showGateCard ? gateCard : null}
         {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
       </>
 
       <PreferencesDrawer isOpen={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
-    </div>,
+      </div>
+      {isMobileViewport && showGateCard ? (
+        <div
+          ref={gateRef}
+          className="cmd-gate-popover"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {gateCard}
+        </div>
+      ) : null}
+    </>,
     portalHost,
   );
 }
