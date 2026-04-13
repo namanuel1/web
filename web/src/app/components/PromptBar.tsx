@@ -260,6 +260,7 @@ export default function PromptBar({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const openedAtRef = useRef(0);
   const hasSelectedContext = Boolean(editingWidgetId || selectedElementLabel);
   const aiLocked = !aiAccessLoading && !aiAccessEnabled;
   const inputDisabled = isLoading || isReadingFiles || aiAccessLoading;
@@ -277,6 +278,7 @@ export default function PromptBar({
         selected_context: hasSelectedContext,
       });
     }
+    openedAtRef.current = Date.now();
     flushSync(() => setOpen(true));
     focusInput();
   }, [focusInput, hasSelectedContext, open]);
@@ -302,6 +304,7 @@ export default function PromptBar({
   // Force open when editing
   useEffect(() => {
     if (editingWidgetId || clarificationQuestion) {
+      openedAtRef.current = Date.now();
       setOpen(true);
       requestAnimationFrame(() => focusInput());
     }
@@ -330,15 +333,16 @@ export default function PromptBar({
   // Click outside
   useEffect(() => {
     if (!open) return;
-    const fn = (e: MouseEvent) => {
+    const fn = (e: PointerEvent) => {
+      if (Date.now() - openedAtRef.current < 300) return;
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node) && !editingWidgetId && !isLoading) {
         if (clarificationQuestion) return;
         setOpen(false);
         setExpanded(false);
       }
     };
-    const t = setTimeout(() => document.addEventListener("mousedown", fn), 80);
-    return () => { clearTimeout(t); document.removeEventListener("mousedown", fn); };
+    document.addEventListener("pointerdown", fn);
+    return () => { document.removeEventListener("pointerdown", fn); };
   }, [open, clarificationQuestion, editingWidgetId, isLoading]);
 
   const submit = () => {
