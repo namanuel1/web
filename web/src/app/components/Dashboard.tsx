@@ -1951,6 +1951,8 @@ export default function Dashboard({
           clarificationQuestion={clarification?.question ?? null}
           aiAccessEnabled={hasAiAccess}
           aiAccessLoading={subscriptionLoading}
+          aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
+          hasUsedTrial={subscription?.hasUsedTrial ?? false}
         />
       ) : null}
     </div>

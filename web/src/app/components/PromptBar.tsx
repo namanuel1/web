@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal, flushSync } from "react-dom";
+import PlanPicker from "@/components/billing/PlanPicker";
 import PreferencesDrawer from "./PreferencesDrawer";
 import { trackEvent } from "@/lib/analytics/client";
 
@@ -228,6 +229,8 @@ interface PromptBarProps {
   clarificationQuestion: string | null;
   aiAccessEnabled: boolean;
   aiAccessLoading: boolean;
+  aiAccessMessage?: string | null;
+  hasUsedTrial?: boolean;
 }
 
 export default function PromptBar({
@@ -245,11 +248,14 @@ export default function PromptBar({
   clarificationQuestion,
   aiAccessEnabled,
   aiAccessLoading,
+  aiAccessMessage,
+  hasUsedTrial = false,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [mobileGateOpen, setMobileGateOpen] = useState(false);
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
@@ -285,6 +291,12 @@ export default function PromptBar({
       setOpen(true);
     }
   }, [isMobileViewport]);
+
+  useEffect(() => {
+    if (!isMobileViewport || !aiLocked) {
+      setMobileGateOpen(false);
+    }
+  }, [aiLocked, isMobileViewport]);
 
   const focusInput = useCallback(() => {
     const input = inputRef.current;
@@ -366,6 +378,18 @@ export default function PromptBar({
     return () => { document.removeEventListener("pointerdown", fn); };
   }, [open, clarificationQuestion, editingWidgetId, isLoading, isMobileViewport]);
 
+  useEffect(() => {
+    if (!isMobileViewport || !mobileGateOpen) return;
+
+    const fn = (e: PointerEvent) => {
+      if (wrapRef.current?.contains(e.target as Node)) return;
+      setMobileGateOpen(false);
+    };
+
+    document.addEventListener("pointerdown", fn);
+    return () => { document.removeEventListener("pointerdown", fn); };
+  }, [isMobileViewport, mobileGateOpen]);
+
   const submit = () => {
     if (!value.trim() || inputDisabled || aiLocked) return;
     const nextAttachments = attachments;
@@ -431,6 +455,7 @@ export default function PromptBar({
     : aiLocked
     ? "Open prompt..."
     : "Create widget...";
+  const showGateCard = aiLocked && (!isMobileViewport || mobileGateOpen);
 
   if (!portalHost) return null;
 
@@ -465,7 +490,7 @@ export default function PromptBar({
   }
 
   return createPortal(
-    <div className="cmd" ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
+    <div className={`cmd ${isMobileViewport ? "cmd-mobile" : ""}`} ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
       <button
         type="button"
         className={`cmd-pref ${preferencesOpen ? "cmd-pref-open" : ""}`}
@@ -522,6 +547,16 @@ export default function PromptBar({
         {/* Input bar */}
         <div
           className={`cmd-open ${isDragOver ? "cmd-open-drop" : ""}`}
+          onPointerDownCapture={() => {
+            if (isMobileViewport && aiLocked) {
+              setMobileGateOpen(true);
+            }
+          }}
+          onFocusCapture={() => {
+            if (isMobileViewport && aiLocked) {
+              setMobileGateOpen(true);
+            }
+          }}
           onDragOver={(event) => {
             event.preventDefault();
             if (!inputDisabled) {
@@ -629,6 +664,25 @@ export default function PromptBar({
             )}
           </button>
         </div>
+        {showGateCard ? (
+          <div className="cmd-gate-card">
+            <div className="cmd-gate-badge">AI Access</div>
+            <div className="cmd-gate-topline">
+              {aiAccessMessage || "Choose a plan to unlock AI dashboard features."}
+            </div>
+            <div className="cmd-gate-subtext">
+              Subscribe below to go straight to Stripe checkout.
+            </div>
+            <div className="mt-4">
+              <PlanPicker
+                hasUsedTrial={hasUsedTrial}
+                checkoutOrigin="dashboard_gate"
+                sourceSurface="dashboard_plan_picker"
+                ctaName="dashboard_subscribe"
+              />
+            </div>
+          </div>
+        ) : null}
         {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
       </>
 
