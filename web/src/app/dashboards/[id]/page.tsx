@@ -221,8 +221,8 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         onClick={() => router.push("/dashboards")}
         style={{
           position: "fixed",
-          top: 12,
-          left: 12,
+          top: "calc(12px + env(safe-area-inset-top, 0px) + var(--visual-viewport-offset-top, 0px))",
+          left: "calc(12px + env(safe-area-inset-left, 0px))",
           zIndex: 200,
           padding: "6px 14px",
           background: "rgba(var(--surface-rgb), 0.85)",
@@ -238,38 +238,6 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
         &larr; Dashboards
       </button>
 
-      <button
-        type="button"
-        onClick={() => {
-          setShareOpen(true);
-          setShareMessage(null);
-          if (!shareInfo) {
-            void refreshShare();
-          }
-        }}
-        className={`ink-toggle dashboard-share-trigger ${shareInfo?.enabled ? "dashboard-share-trigger-active" : ""}`}
-        aria-label={shareInfo?.enabled ? "Manage shared dashboard" : "Share dashboard"}
-        title={shareInfo?.enabled ? "Manage shared dashboard" : "Share dashboard"}
-        style={chromeStyle}
-      >
-        <svg
-          className="dashboard-share-icon"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3v12" />
-          <path d="m7 8 5-5 5 5" />
-          <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
-        </svg>
-      </button>
-
       <div style={contentStyle}>
         <Dashboard
           dashboardId={id}
@@ -277,6 +245,38 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
           initialWidgetState={data!.widgetState}
           initialCanvasInk={data!.canvasInk || []}
           initialMemory={data!.memory}
+          topRightControls={(
+            <button
+              type="button"
+              onClick={() => {
+                setShareOpen(true);
+                setShareMessage(null);
+                if (!shareInfo) {
+                  void refreshShare();
+                }
+              }}
+              className={`ink-toggle dashboard-share-trigger ${shareInfo?.enabled ? "dashboard-share-trigger-active" : ""}`}
+              aria-label={shareInfo?.enabled ? "Manage shared dashboard" : "Share dashboard"}
+              title={shareInfo?.enabled ? "Manage shared dashboard" : "Share dashboard"}
+            >
+              <svg
+                className="dashboard-share-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12" />
+                <path d="m7 8 5-5 5 5" />
+                <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+              </svg>
+            </button>
+          )}
         />
       </div>
 

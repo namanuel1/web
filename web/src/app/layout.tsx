@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { Inter, Pacifico, Lora } from "next/font/google";
 import { Suspense } from "react";
@@ -24,6 +24,12 @@ const lora = Lora({
 export const metadata: Metadata = {
   title: "Modelitt - AI Dashboard",
   description: "AI-native dashboards that research, build, and update in real time.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

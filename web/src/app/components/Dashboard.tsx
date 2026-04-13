@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { startTransition, useState, useCallback, useEffect, useRef, type ReactNode } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
 import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
@@ -29,6 +29,8 @@ const GRID = 20;
 const MIN_Z = 0.15;
 const MAX_Z = 4;
 const SNAP_T = 4;
+const LOCAL_WIDGET_CACHE_DEBOUNCE_MS = 250;
+const DASHBOARD_SAVE_DEBOUNCE_MS = 1500;
 
 function uid() {
   return `w_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -66,6 +68,7 @@ interface DashboardProps {
   readOnly?: boolean;
   widgetProxyBaseUrl?: string;
   widgetStorageNamespace?: string;
+  topRightControls?: ReactNode;
 }
 
 type ClarificationState = {
@@ -162,6 +165,13 @@ function clamp(value: number, min: number, max: number) {
 
 function distanceBetweenPoints(a: InkPoint, b: InkPoint) {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function midpointBetweenPoints(a: InkPoint, b: InkPoint): InkPoint {
+  return {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  };
 }
 
 function rectanglesOverlap(
@@ -262,6 +272,7 @@ export default function Dashboard({
   readOnly = false,
   widgetProxyBaseUrl,
   widgetStorageNamespace,
+  topRightControls,
 }: DashboardProps) {
   const user = useAuthStore((s) => s.user);
   const { subscription, loading: subscriptionLoading } = useSubscription(user?.uid || null);
@@ -298,6 +309,12 @@ export default function Dashboard({
   const inkControlsRef = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
   const inkGesture = useRef<{ pointerId: number; strokeId: string } | null>(null);
+  const touchPointers = useRef<Map<number, InkPoint>>(new Map());
+  const touchGesture = useRef<{
+    startDistance: number;
+    startZoom: number;
+    worldMidpoint: InkPoint;
+  } | null>(null);
   const raf = useRef(0);
   const hasAiAccess = checkAccess(subscription);
   const aiAccessMessage = subscriptionLoading
@@ -320,6 +337,37 @@ export default function Dashboard({
 
   // Mark mounted
   useEffect(() => { setMounted(true); }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const root = document.documentElement;
+    const viewport = window.visualViewport;
+
+    const updateVisualViewportOffsets = () => {
+      const layoutHeight = Math.max(root.clientHeight, window.innerHeight);
+      const viewportTop = viewport ? Math.max(viewport.offsetTop, 0) : 0;
+      const viewportBottom = viewport
+        ? Math.max(layoutHeight - viewport.height - viewport.offsetTop, 0)
+        : 0;
+
+      root.style.setProperty("--visual-viewport-offset-top", `${viewportTop}px`);
+      root.style.setProperty("--visual-viewport-offset-bottom", `${viewportBottom}px`);
+    };
+
+    updateVisualViewportOffsets();
+    viewport?.addEventListener("resize", updateVisualViewportOffsets);
+    viewport?.addEventListener("scroll", updateVisualViewportOffsets);
+    window.addEventListener("resize", updateVisualViewportOffsets);
+
+    return () => {
+      viewport?.removeEventListener("resize", updateVisualViewportOffsets);
+      viewport?.removeEventListener("scroll", updateVisualViewportOffsets);
+      window.removeEventListener("resize", updateVisualViewportOffsets);
+      root.style.setProperty("--visual-viewport-offset-top", "0px");
+      root.style.setProperty("--visual-viewport-offset-bottom", "0px");
+    };
+  }, []);
 
   const loadSavedWidgets = useCallback(async () => {
     if (readOnly) {
@@ -367,35 +415,65 @@ export default function Dashboard({
     };
   }, [toolbarOpen]);
 
-  // Save to API (debounced) + localStorage write-through cache
-  const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Persist dashboard changes without doing heavy work on every pointer move or keystroke.
+  const pendingLocalSave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingApiSave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const widgetsRef = useRef(widgets);
 
   useEffect(() => {
-    if (!mounted || readOnly) return;
     widgetsRef.current = widgets;
-    localStorage.setItem(STORAGE, JSON.stringify(widgets));
+  }, [widgets]);
 
-    if (pendingSave.current) clearTimeout(pendingSave.current);
-    pendingSave.current = setTimeout(() => {
-      pendingSave.current = null;
-      apiPut(`/dashboards/${dashboardId}`, { widgets, canvasInk }).catch((e) =>
-        console.error("Failed to save dashboard:", e),
-      );
-    }, 1500);
+  useEffect(() => {
+    if (!mounted || readOnly) return;
+
+    if (pendingLocalSave.current) clearTimeout(pendingLocalSave.current);
+    pendingLocalSave.current = setTimeout(() => {
+      pendingLocalSave.current = null;
+      try {
+        localStorage.setItem(STORAGE, JSON.stringify(widgetsRef.current));
+      } catch (error) {
+        console.error("Failed to cache dashboard widgets locally:", error);
+      }
+    }, LOCAL_WIDGET_CACHE_DEBOUNCE_MS);
 
     return () => {
-      if (pendingSave.current) clearTimeout(pendingSave.current);
+      if (pendingLocalSave.current) clearTimeout(pendingLocalSave.current);
     };
-  }, [widgets, canvasInk, dashboardId, mounted, readOnly]);
+  }, [mounted, readOnly, widgets]);
+
+  useEffect(() => {
+    if (!mounted || readOnly) return;
+
+    if (pendingApiSave.current) clearTimeout(pendingApiSave.current);
+    pendingApiSave.current = setTimeout(() => {
+      pendingApiSave.current = null;
+      apiPut(`/dashboards/${dashboardId}`, { widgets: widgetsRef.current, canvasInk: inkRef.current }).catch((e) =>
+        console.error("Failed to save dashboard:", e),
+      );
+    }, DASHBOARD_SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (pendingApiSave.current) clearTimeout(pendingApiSave.current);
+    };
+  }, [canvasInk, dashboardId, mounted, readOnly, widgets]);
 
   // Flush pending save on unmount (navigating away from dashboard)
   useEffect(() => {
     if (readOnly) return;
     return () => {
-      if (pendingSave.current) {
-        clearTimeout(pendingSave.current);
-        pendingSave.current = null;
+      if (pendingLocalSave.current) {
+        clearTimeout(pendingLocalSave.current);
+        pendingLocalSave.current = null;
+        try {
+          localStorage.setItem(STORAGE, JSON.stringify(widgetsRef.current));
+        } catch (error) {
+          console.error("Failed to cache dashboard widgets locally:", error);
+        }
+      }
+      if (pendingApiSave.current) {
+        clearTimeout(pendingApiSave.current);
+        pendingApiSave.current = null;
         apiPut(`/dashboards/${dashboardId}`, { widgets: widgetsRef.current, canvasInk: inkRef.current }).catch((e) =>
           console.error("Failed to save on unmount:", e),
         );
@@ -517,6 +595,38 @@ export default function Dashboard({
     setIsDrawing(false);
   }, []);
 
+  const cancelCanvasInteraction = useCallback((keepShield = false) => {
+    endInkStroke();
+    ix.current = { t: "none" };
+    setDragId(null);
+    setGuides([]);
+    if (raf.current) {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+    }
+    setActing(keepShield);
+  }, [endInkStroke]);
+
+  const startTouchGesture = useCallback(() => {
+    const points = Array.from(touchPointers.current.values());
+    if (points.length !== 2) return false;
+
+    const [a, b] = points;
+    const worldMidpoint = getWorldPoint(
+      (a.x + b.x) / 2,
+      (a.y + b.y) / 2,
+    );
+    if (!worldMidpoint) return false;
+
+    cancelCanvasInteraction(true);
+    touchGesture.current = {
+      startDistance: Math.max(distanceBetweenPoints(a, b), 1),
+      startZoom: zRef.current,
+      worldMidpoint,
+    };
+    return true;
+  }, [cancelCanvasInteraction, getWorldPoint]);
+
   // --- Pointer handlers ---
 
   const down = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -526,6 +636,20 @@ export default function Dashboard({
     const p = pRef.current;
     const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".ink-controls");
     const isInteractive = t.closest("input, textarea, select, button, a, [contenteditable]");
+    const isTouchGestureCandidate = e.pointerType === "touch" && !isOverlay && !isInteractive;
+
+    if (isTouchGestureCandidate) {
+      touchPointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointers.current.size === 2 && startTouchGesture()) {
+        try {
+          vp.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore capture failures and continue handling the gesture.
+        }
+        e.preventDefault();
+        return;
+      }
+    }
 
     if (readOnly) {
       if ((e.button === 1 || !t.closest("[data-wid]")) && !isOverlay && !isInteractive) {
@@ -611,9 +735,34 @@ export default function Dashboard({
       vp.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
-  }, [getWorldPoint, inkTool, readOnly]);
+  }, [getWorldPoint, inkTool, readOnly, startTouchGesture]);
 
   const move = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (touchPointers.current.has(e.pointerId)) {
+      touchPointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    const activeTouchGesture = touchGesture.current;
+    if (activeTouchGesture && touchPointers.current.size >= 2) {
+      const [a, b] = Array.from(touchPointers.current.values());
+      const midpoint = midpointBetweenPoints(a, b);
+      const nextZoom = clamp(
+        activeTouchGesture.startZoom * (
+          Math.max(distanceBetweenPoints(a, b), 1) / activeTouchGesture.startDistance
+        ),
+        MIN_Z,
+        MAX_Z,
+      );
+
+      setZoom(nextZoom);
+      setPan({
+        x: midpoint.x - activeTouchGesture.worldMidpoint.x * nextZoom,
+        y: midpoint.y - activeTouchGesture.worldMidpoint.y * nextZoom,
+      });
+      e.preventDefault();
+      return;
+    }
+
     const activeStroke = inkGesture.current;
     if (activeStroke && activeStroke.pointerId === e.pointerId) {
       const point = getWorldPoint(e.clientX, e.clientY);
@@ -651,6 +800,14 @@ export default function Dashboard({
   }, [appendInkPoint, getWorldPoint]);
 
   const up = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
+    if (e && touchPointers.current.has(e.pointerId)) {
+      touchPointers.current.delete(e.pointerId);
+      if (touchGesture.current && touchPointers.current.size < 2) {
+        touchGesture.current = null;
+        cancelCanvasInteraction(false);
+      }
+    }
+
     if (e) {
       endInkStroke(e.pointerId);
     } else {
@@ -662,7 +819,7 @@ export default function Dashboard({
     setDragId(null);
     setGuides([]);
     if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
-  }, [endInkStroke]);
+  }, [cancelCanvasInteraction, endInkStroke]);
 
   const del = useCallback((id: string) => {
     const widget = wRef.current.find((item) => item.id === id);
@@ -694,15 +851,21 @@ export default function Dashboard({
   }, []);
 
   const updateTextWidget = useCallback((id: string, text: string) => {
-    setWidgets((prev) => prev.map((widget) => (
-      widget.id === id
-        ? {
-            ...widget,
-            code: text,
-            description: text.trim() ? text.slice(0, 140) : "Empty text box",
-          }
-        : widget
-    )));
+    startTransition(() => {
+      setWidgets((prev) => prev.map((widget) => (
+        widget.id === id
+          ? {
+              ...widget,
+              code: text,
+              description: text.trim() ? text.slice(0, 140) : "Empty text box",
+            }
+          : widget
+      )));
+    });
+  }, []);
+
+  const handleTextAutoFocusDone = useCallback((id: string) => {
+    setTextFocusId((current) => current === id ? null : current);
   }, []);
 
   const createTextWidget = useCallback(() => {
@@ -1454,7 +1617,7 @@ export default function Dashboard({
               dashboardId={readOnly ? undefined : dashboardId}
               serverWidgetState={widgetState}
               shouldAutoFocusText={!readOnly && textFocusId === w.id}
-              onTextAutoFocusDone={readOnly ? undefined : ((id) => setTextFocusId((current) => current === id ? null : current))}
+              onTextAutoFocusDone={readOnly ? undefined : handleTextAutoFocusDone}
               readOnly={readOnly}
               widgetProxyBaseUrl={widgetProxyBaseUrl}
               widgetStorageNamespace={widgetStorageNamespace}
@@ -1595,9 +1758,10 @@ export default function Dashboard({
           className="ink-controls"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {topRightControls}
           <button
             type="button"
-            className={`ink-toggle ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
+            className={`ink-toggle canvas-tools-trigger ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
             onClick={() => setToolbarOpen((open) => !open)}
             aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
             aria-expanded={toolbarOpen}

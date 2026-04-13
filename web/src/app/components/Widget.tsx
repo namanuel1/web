@@ -1,9 +1,13 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { memo, useRef, useEffect, useCallback } from "react";
 import WidgetRenderer from "./WidgetRenderer";
 import { RichTextEditor } from "./ui/RichTextEditor";
 import { RichTextContent } from "./ui/RichTextContent";
+
+const TEXT_WIDGET_SYNC_DELAY_MS = 180;
+const MemoizedWidgetRenderer = memo(WidgetRenderer);
+MemoizedWidgetRenderer.displayName = "MemoizedWidgetRenderer";
 
 export interface WidgetData {
   id: string;
@@ -75,13 +79,61 @@ function TextWidget({
   onAutoFocusDone?: (id: string) => void;
   readOnly?: boolean;
 }) {
-  const handleChange = useCallback((html: string) => {
-    onChange?.(widget.id, html);
+  const pendingTextRef = useRef(widget.code);
+  const committedTextRef = useRef(widget.code);
+  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPendingChange = useCallback(() => {
+    if (commitTimerRef.current) {
+      clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+
+    const nextText = pendingTextRef.current;
+    if (nextText === committedTextRef.current) return;
+
+    committedTextRef.current = nextText;
+    onChange?.(widget.id, nextText);
   }, [onChange, widget.id]);
+
+  const scheduleCommit = useCallback(() => {
+    if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
+    commitTimerRef.current = setTimeout(() => {
+      commitTimerRef.current = null;
+      const nextText = pendingTextRef.current;
+      if (nextText === committedTextRef.current) return;
+
+      committedTextRef.current = nextText;
+      onChange?.(widget.id, nextText);
+    }, TEXT_WIDGET_SYNC_DELAY_MS);
+  }, [onChange, widget.id]);
+
+  const handleChange = useCallback((html: string) => {
+    pendingTextRef.current = html;
+    scheduleCommit();
+  }, [scheduleCommit]);
 
   const handleAutoFocusDone = useCallback(() => {
     onAutoFocusDone?.(widget.id);
   }, [onAutoFocusDone, widget.id]);
+
+  useEffect(() => {
+    if (widget.code === pendingTextRef.current) {
+      committedTextRef.current = widget.code;
+      return;
+    }
+
+    if (pendingTextRef.current !== committedTextRef.current) {
+      return;
+    }
+
+    pendingTextRef.current = widget.code;
+    committedTextRef.current = widget.code;
+  }, [widget.code]);
+
+  useEffect(() => () => {
+    flushPendingChange();
+  }, [flushPendingChange]);
 
   if (readOnly) {
     return (
@@ -104,6 +156,7 @@ function TextWidget({
       <RichTextEditor
         content={widget.code}
         onChange={handleChange}
+        onBlur={flushPendingChange}
         autoFocus={shouldAutoFocus}
         onAutoFocusDone={handleAutoFocusDone}
       />
@@ -111,7 +164,7 @@ function TextWidget({
   );
 }
 
-export default function Widget({
+const Widget = memo(function Widget({
   widget,
   isSelected,
   onEdit,
@@ -179,7 +232,7 @@ export default function Widget({
           readOnly={readOnly}
         />
       ) : isReact ? (
-        <WidgetRenderer
+        <MemoizedWidgetRenderer
           code={widget.code}
           widgetId={widget.id}
           dashboardId={dashboardId}
@@ -194,4 +247,8 @@ export default function Widget({
       )}
     </div>
   );
-}
+});
+
+Widget.displayName = "Widget";
+
+export default Widget;

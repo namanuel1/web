@@ -11,6 +11,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
+  onBlur?: () => void;
   placeholder?: string;
   autoFocus?: boolean;
   onAutoFocusDone?: () => void;
@@ -19,6 +20,7 @@ interface RichTextEditorProps {
 export function RichTextEditor({
   content,
   onChange,
+  onBlur,
   placeholder = "Type here",
   autoFocus,
   onAutoFocusDone,
@@ -49,6 +51,10 @@ export function RichTextEditor({
           if (event.code === "Space") {
             event.stopPropagation();
           }
+          return false;
+        },
+        blur: () => {
+          onBlur?.();
           return false;
         },
       },
