@@ -1054,6 +1054,7 @@ html:has(.canvas) body {
   transform: translateX(-50%);
   z-index: 10000;
   overflow: visible;
+  touch-action: manipulation;
 }
 
 .cmd-pref {
@@ -1391,6 +1392,9 @@ html:has(.canvas) body {
   outline: none;
   min-width: 0;
   letter-spacing: -.01em;
+  touch-action: auto;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .cmd-input::placeholder { color: var(--white-muted); }
 .cmd-input:disabled { opacity: .3; }
@@ -2555,7 +2559,7 @@ html:has(.canvas) body {
 @media (max-width: 640px) {
   .cmd {
     left: 50%;
-    transform: translateX(calc(-50% + 20px));
+    transform: translateX(calc(-50% + 24px));
     bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--visual-viewport-offset-bottom, 0px));
   }
 
@@ -2565,12 +2569,16 @@ html:has(.canvas) body {
   .cmd-inline-note,
   .cmd-inline-error,
   .cmd-gate-card {
-    width: min(540px, calc(100vw - 84px));
-    max-width: calc(100vw - 84px);
+    width: min(540px, calc(100vw - 92px));
+    max-width: calc(100vw - 92px);
   }
 
   .cmd-input {
     font-size: 16px;
+  }
+
+  .cmd-pill .key {
+    display: none;
   }
 
   .ink-controls {

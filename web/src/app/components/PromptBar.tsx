@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { flushSync } from "react-dom";
 import PreferencesDrawer from "./PreferencesDrawer";
 import { trackEvent } from "@/lib/analytics/client";
 
@@ -263,6 +264,12 @@ export default function PromptBar({
   const aiLocked = !aiAccessLoading && !aiAccessEnabled;
   const inputDisabled = isLoading || isReadingFiles || aiAccessLoading;
 
+  const focusInput = useCallback(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+  }, []);
+
   const openCommandBar = useCallback((sourceSurface: "prompt_pill" | "keyboard_shortcut") => {
     if (!open) {
       trackEvent("prompt_bar_open", {
@@ -270,9 +277,9 @@ export default function PromptBar({
         selected_context: hasSelectedContext,
       });
     }
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 60);
-  }, [hasSelectedContext, open]);
+    flushSync(() => setOpen(true));
+    focusInput();
+  }, [focusInput, hasSelectedContext, open]);
 
   // Auto-expand when thinking starts, collapse when done
   useEffect(() => {
@@ -296,9 +303,9 @@ export default function PromptBar({
   useEffect(() => {
     if (editingWidgetId || clarificationQuestion) {
       setOpen(true);
-      setTimeout(() => inputRef.current?.focus(), 60);
+      requestAnimationFrame(() => focusInput());
     }
-  }, [editingWidgetId, clarificationQuestion]);
+  }, [clarificationQuestion, editingWidgetId, focusInput]);
 
   // Cmd+K / Ctrl+K
   useEffect(() => {
