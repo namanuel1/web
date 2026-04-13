@@ -1949,7 +1949,6 @@ export default function Dashboard({
           clarificationQuestion={clarification?.question ?? null}
           aiAccessEnabled={hasAiAccess}
           aiAccessLoading={subscriptionLoading}
-          aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
         />
       ) : null}
     </div>

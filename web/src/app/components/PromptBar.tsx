@@ -228,7 +228,6 @@ interface PromptBarProps {
   clarificationQuestion: string | null;
   aiAccessEnabled: boolean;
   aiAccessLoading: boolean;
-  aiAccessMessage: string | null;
 }
 
 export default function PromptBar({
@@ -246,7 +245,6 @@ export default function PromptBar({
   clarificationQuestion,
   aiAccessEnabled,
   aiAccessLoading,
-  aiAccessMessage,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -256,6 +254,7 @@ export default function PromptBar({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -269,6 +268,23 @@ export default function PromptBar({
   useEffect(() => {
     setPortalHost(document.body);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const media = window.matchMedia("(max-width: 640px)");
+    const updateViewportMode = () => setIsMobileViewport(media.matches);
+
+    updateViewportMode();
+    media.addEventListener("change", updateViewportMode);
+    return () => media.removeEventListener("change", updateViewportMode);
+  }, []);
+
+  useEffect(() => {
+    if (isMobileViewport) {
+      setOpen(true);
+    }
+  }, [isMobileViewport]);
 
   const focusInput = useCallback(() => {
     const input = inputRef.current;
@@ -326,18 +342,18 @@ export default function PromptBar({
         setPreferencesOpen(false);
         return;
       }
-      if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion) {
+      if (e.key === "Escape" && !editingWidgetId && !clarificationQuestion && !isMobileViewport) {
         if (expanded) { setExpanded(false); }
         else { setOpen(false); }
       }
     };
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
-  }, [clarificationQuestion, editingWidgetId, expanded, openCommandBar, preferencesOpen]);
+  }, [clarificationQuestion, editingWidgetId, expanded, isMobileViewport, openCommandBar, preferencesOpen]);
 
   // Click outside
   useEffect(() => {
-    if (!open) return;
+    if (!open || isMobileViewport) return;
     const fn = (e: PointerEvent) => {
       if (Date.now() - openedAtRef.current < 300) return;
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node) && !editingWidgetId && !isLoading) {
@@ -348,7 +364,7 @@ export default function PromptBar({
     };
     document.addEventListener("pointerdown", fn);
     return () => { document.removeEventListener("pointerdown", fn); };
-  }, [open, clarificationQuestion, editingWidgetId, isLoading]);
+  }, [open, clarificationQuestion, editingWidgetId, isLoading, isMobileViewport]);
 
   const submit = () => {
     if (!value.trim() || inputDisabled || aiLocked) return;
@@ -418,7 +434,7 @@ export default function PromptBar({
 
   if (!portalHost) return null;
 
-  if (!open) {
+  if (!open && !isMobileViewport) {
     return createPortal(
       <div className="cmd" ref={wrapRef} onPointerDown={(event) => event.stopPropagation()}>
         <button
@@ -590,12 +606,12 @@ export default function PromptBar({
                 : selectedElementLabel
                 ? "Describe a new widget, or refer to the selected element..."
                 : aiLocked
-                ? "Describe a widget. Billing is required to send it."
+                ? "Describe a widget..."
                 : "Describe a widget... e.g. stock chart, news feed, weather"
             }
             className="cmd-input"
             disabled={inputDisabled}
-            autoFocus
+            autoFocus={!isMobileViewport}
           />
           <button
             onClick={submit}
@@ -613,11 +629,6 @@ export default function PromptBar({
             )}
           </button>
         </div>
-        {aiLocked ? (
-          <div className="cmd-inline-note">
-            {aiAccessMessage || "Choose a plan to unlock AI features from the dashboard."}
-          </div>
-        ) : null}
         {attachmentError && <div className="cmd-inline-error">{attachmentError}</div>}
       </>
 

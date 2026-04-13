@@ -1435,19 +1435,6 @@ html:has(.canvas) body {
   line-height: 1.3;
 }
 
-.cmd-inline-note {
-  margin-top: 8px;
-  padding: 10px 12px;
-  width: min(540px, calc(100vw - 24px));
-  min-width: 0;
-  background: rgba(225, 202, 150, .08);
-  border: 1px solid rgba(225, 202, 150, .12);
-  border-radius: 12px;
-  color: rgba(255, 255, 255, .72);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 .preferences-panel {
   position: absolute;
   left: -8px;
@@ -2568,7 +2555,6 @@ html:has(.canvas) body {
   .cmd-pill,
   .cmd-open,
   .cmd-thinking,
-  .cmd-inline-note,
   .cmd-inline-error,
   .cmd-gate-card {
     width: min(540px, calc(100vw - 92px));
