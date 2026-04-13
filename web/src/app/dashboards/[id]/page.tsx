@@ -245,6 +245,7 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
           initialWidgetState={data!.widgetState}
           initialCanvasInk={data!.canvasInk || []}
           initialMemory={data!.memory}
+          hidePromptBar={shareOpen}
           topRightControls={(
             <button
               type="button"

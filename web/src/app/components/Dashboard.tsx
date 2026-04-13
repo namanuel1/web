@@ -69,6 +69,7 @@ interface DashboardProps {
   widgetProxyBaseUrl?: string;
   widgetStorageNamespace?: string;
   topRightControls?: ReactNode;
+  hidePromptBar?: boolean;
 }
 
 type ClarificationState = {
@@ -273,6 +274,7 @@ export default function Dashboard({
   widgetProxyBaseUrl,
   widgetStorageNamespace,
   topRightControls,
+  hidePromptBar = false,
 }: DashboardProps) {
   const user = useAuthStore((s) => s.user);
   const { subscription, loading: subscriptionLoading } = useSubscription(user?.uid || null);
@@ -1933,7 +1935,7 @@ export default function Dashboard({
       )}
 
       {/* Command bar */}
-      {!readOnly ? (
+      {!readOnly && !hidePromptBar ? (
         <PromptBar
           onSubmit={submit}
           onClarificationSubmit={submitClarification}
