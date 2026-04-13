@@ -2555,6 +2555,10 @@ html:has(.canvas) body {
     max-width: calc(100vw - 76px);
   }
 
+  .cmd-input {
+    font-size: 16px;
+  }
+
   .ink-controls {
     top: calc(12px + env(safe-area-inset-top, 0px) + var(--visual-viewport-offset-top, 0px));
     right: calc(12px + env(safe-area-inset-right, 0px));
