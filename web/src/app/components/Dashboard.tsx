@@ -637,6 +637,7 @@ export default function Dashboard({
     const ws = wRef.current;
     const p = pRef.current;
     const isOverlay = !!t.closest(".cmd") || !!t.closest(".zoom-controls") || !!t.closest(".ink-controls");
+    const isWidgetHandle = !!t.closest("[data-drag], [data-resize]");
     const isInteractive = t.closest("input, textarea, select, button, a, [contenteditable]");
     const isTouchGestureCandidate = e.pointerType === "touch" && !isOverlay && !isInteractive;
 
@@ -689,7 +690,7 @@ export default function Dashboard({
       return;
     }
 
-    if (!isEditingTarget(t)) {
+    if (!isEditingTarget(t) || isWidgetHandle) {
       blurActiveEditor();
     }
 
@@ -712,14 +713,10 @@ export default function Dashboard({
       }
     }
 
-    // Drag? (from title bar or from widget body when not over interactive elements)
+    // Drag only from explicit handles so widget content stays interactive.
     const dh = t.closest("[data-drag]");
-    const ww = t.closest("[data-wid]");
-    const isBar = !!dh;
-    const isCard = !!ww && !t.closest("iframe") && !dh && !isInteractive;
-
-    if ((isBar || isCard) && !spRef.current) {
-      const id = dh?.getAttribute("data-drag") || ww?.getAttribute("data-wid") || "";
+    if (dh && !spRef.current) {
+      const id = dh.getAttribute("data-drag") || "";
       const w = ws.find(w => w.id === id);
       if (w) {
         ix.current = { t: "drag", id, sx: e.clientX, sy: e.clientY, wx: w.layout.x, wy: w.layout.y };

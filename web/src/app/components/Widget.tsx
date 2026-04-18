@@ -146,6 +146,22 @@ function TextWidget({
   return (
     <div className={`tw-root ${isSelected ? "tw-root-selected" : ""}`}>
       <div className={`tw-controls ${isSelected ? "tw-controls-visible" : ""}`}>
+        <button
+          type="button"
+          className="tw-control tw-control-drag"
+          data-drag={widget.id}
+          aria-label="Move text"
+          title="Move text"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="8" cy="7" r="1.5" />
+            <circle cx="16" cy="7" r="1.5" />
+            <circle cx="8" cy="12" r="1.5" />
+            <circle cx="16" cy="12" r="1.5" />
+            <circle cx="8" cy="17" r="1.5" />
+            <circle cx="16" cy="17" r="1.5" />
+          </svg>
+        </button>
         <button className="tw-control" onPointerDown={(e) => e.stopPropagation()} onClick={() => onDelete(widget.id)} title="Delete text">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="6" x2="6" y2="18" />

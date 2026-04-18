@@ -338,9 +338,8 @@ html:has(.canvas) body {
 .w-wrap {
   position: absolute;
   overflow: visible;
-  cursor: grab;
+  cursor: default;
 }
-.w-wrap:active { cursor: grabbing; }
 
 .w-wrap-selected > .w-card {
   box-shadow: none;
@@ -589,13 +588,10 @@ html:has(.canvas) body {
   outline: none;
   border-radius: 22px;
   background: transparent;
-  cursor: grab;
+  cursor: default;
   transition:
     outline-color .18s var(--ease),
     transform .18s var(--ease);
-}
-.tw-root:active {
-  cursor: grabbing;
 }
 .tw-root-selected {
   outline: 1px dashed rgba(225, 202, 150, .34);
