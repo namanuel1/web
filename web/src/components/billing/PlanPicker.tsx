@@ -62,7 +62,7 @@ export default function PlanPicker({
       >
         <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-white/20">Monthly</span>
         <div className={`flex items-baseline gap-1 ${compact ? "mt-2.5" : "mt-3"}`}>
-          <span className={`${compact ? "text-[24px]" : "text-[28px]"} font-semibold tracking-tight text-white`}>$9.99</span>
+          <span className={`${compact ? "text-[24px]" : "text-[28px]"} font-semibold tracking-tight text-white`}>$20</span>
           <span className="text-[13px] text-white/20">/month</span>
         </div>
         <div className={`h-px w-full bg-linear-to-r from-white/[0.06] to-transparent ${compact ? "mt-2.5" : "mt-3"}`} />
@@ -88,12 +88,12 @@ export default function PlanPicker({
         </div>
         <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-white/20">Yearly</span>
         <div className={`flex items-baseline gap-1 ${compact ? "mt-2.5" : "mt-3"}`}>
-          <span className={`${compact ? "text-[24px]" : "text-[28px]"} font-semibold tracking-tight text-white`}>$89.99</span>
+          <span className={`${compact ? "text-[24px]" : "text-[28px]"} font-semibold tracking-tight text-white`}>$240</span>
           <span className="text-[13px] text-white/20">/year</span>
         </div>
         <div className={`h-px w-full bg-linear-to-r from-[#E1CA96]/[0.1] to-transparent ${compact ? "mt-2.5" : "mt-3"}`} />
         <span className={`text-[12px] leading-[1.3] text-white/30 ${compact ? "mt-2.5" : "mt-3"}`}>
-          {hasUsedTrial ? "Save 3 months." : "1-month free trial. Save 3 months."}
+          {hasUsedTrial ? "Annual billing." : "1-month free trial. Annual billing."}
         </span>
         <div className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#E1CA96] text-[13px] font-semibold text-[#111] shadow-[0_0_24px_rgba(225,202,150,0.1)] transition-all duration-300 group-hover:shadow-[0_0_32px_rgba(225,202,150,0.15)] ${compact ? "mt-3 py-2" : "mt-4 py-2.5"}`}>
           {loading === "standard_yearly" ? (

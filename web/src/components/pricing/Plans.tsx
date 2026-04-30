@@ -15,7 +15,7 @@ export function Plans() {
     <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2">
       <PlanCard
         name="Monthly"
-        price="$9.99"
+        price="$20"
         period="/month"
         lookupKey="standard_monthly"
         ctaLabel="Start 1-month free trial"
@@ -28,16 +28,16 @@ export function Plans() {
       />
       <PlanCard
         name="Yearly"
-        price="$89.99"
+        price="$240"
         period="/year"
-        badge="Save 3 months"
+        badge="Annual billing"
         lookupKey="standard_yearly"
         ctaLabel="Start 1-month free trial"
         featured
         features={[
           "1-month free trial",
           "Everything in Monthly",
-          "3 months free",
+          "Simple annual renewal",
         ]}
       />
     </div>
