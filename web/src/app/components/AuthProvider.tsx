@@ -12,40 +12,19 @@ import { useAuthStore } from "@/store/auth-store";
 export default function AuthProvider({ children }: { children: React.ReactNode }) {
   const setUser = useAuthStore((s) => s._setUser);
   const user = useAuthStore((s) => s.user);
-  const { subscription } = useSubscription(user?.uid || null);
+  const shouldFetchSubscription = user && !shouldRequireEmailVerification(user);
+  const { subscription } = useSubscription(shouldFetchSubscription ? user.uid : null);
 
   useEffect(() => {
     const auth = getClientAuth();
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      let user = nextUser;
-      let checkedVerificationState = false;
-
-      if (user) {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      if (nextUser) {
         document.cookie = `fb-auth=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
-
-        if (shouldRequireEmailVerification(user)) {
-          checkedVerificationState = true;
-          await user.reload();
-          user = auth.currentUser;
-        }
-
-        if (shouldRequireEmailVerification(user)) {
-          setUser(user);
-          if (window.location.pathname !== "/verify-email") {
-            window.location.href = "/verify-email";
-          }
-          return;
-        }
-
-        if (user && checkedVerificationState) {
-          await user.getIdToken(true);
-          user = auth.currentUser;
-        }
       } else {
         document.cookie = "fb-auth=; path=/; max-age=0";
       }
 
-      setUser(user);
+      setUser(nextUser);
     });
     return unsubscribe;
   }, [setUser]);

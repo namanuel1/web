@@ -2638,6 +2638,10 @@ html:has(.canvas) body {
     right: calc(12px + env(safe-area-inset-right, 0px));
   }
 
+  .ink-controls-readonly {
+    right: calc(86px + env(safe-area-inset-right, 0px));
+  }
+
   .ink-toggle {
     padding: 6px 9px 6px 11px;
   }
@@ -3010,8 +3014,8 @@ html:has(.canvas) body {
 
 .shared-readonly-badge {
   position: fixed;
-  top: 12px;
-  right: 12px;
+  top: calc(12px + env(safe-area-inset-top, 0px) + var(--visual-viewport-offset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
   z-index: 220;
   display: inline-flex;
   align-items: center;

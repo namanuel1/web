@@ -70,7 +70,7 @@ function LoginForm() {
           auth_method: "password",
           plan_key: plan,
         });
-        router.push("/verify-email");
+        router.replace("/verify-email");
         return;
       }
       trackEvent("login_complete", {

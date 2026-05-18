@@ -69,7 +69,7 @@ function RegisterForm() {
         plan_key: plan,
       });
       // Email/password users must verify before accessing the app
-      router.push("/verify-email");
+      router.replace("/verify-email");
     } catch (error) {
       trackEvent("auth_failure", {
         auth_flow: "register",

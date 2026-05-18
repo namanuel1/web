@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/auth-store";
 import { apiGet } from "./api-client";
+import { shouldRequireEmailVerification } from "./email-verification";
 
 export type SubscriptionStatus =
   | "active"
@@ -144,6 +145,8 @@ export function useSubscription(userId: string | null) {
 
 export function useHasAccess(): boolean {
   const user = useAuthStore((s) => s.user);
-  const { subscription } = useSubscription(user?.uid || null);
+  const { subscription } = useSubscription(
+    user && !shouldRequireEmailVerification(user) ? user.uid : null,
+  );
   return checkAccess(subscription);
 }

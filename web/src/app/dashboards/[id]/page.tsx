@@ -7,6 +7,7 @@ import Dashboard from "@/app/components/Dashboard";
 import type { WidgetData } from "@/app/components/Widget";
 import { useDashboardTransition } from "@/app/dashboards/components/DashboardTransitionProvider";
 import type { DashboardMemory } from "@/lib/dashboard-memory";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { useAuthStore } from "@/store/auth-store";
 
 interface CanvasInkStroke {
@@ -52,15 +53,23 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   }, [id, registerDashboardDestination]);
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    if (authLoading) return;
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+    if (shouldRequireEmailVerification(user)) {
+      router.replace("/verify-email");
+      return;
+    }
 
     apiGet<DashboardResponse>(`/dashboards/${id}`)
       .then(setData)
       .catch((nextError) => setError(nextError.message));
-  }, [authLoading, id, user]);
+  }, [authLoading, id, router, user]);
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    if (authLoading || !user || shouldRequireEmailVerification(user)) return;
 
     apiGet<DashboardShareResponse>(`/dashboards/${id}/share`)
       .then(setShareInfo)

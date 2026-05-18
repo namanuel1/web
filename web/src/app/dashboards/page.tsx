@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
 import { bucketDashboardCount, bucketWidgetCount } from "@/lib/analytics/events";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { useAuthStore } from "@/store/auth-store";
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api-client";
 import { migrateLocalStorage } from "@/lib/migrate-local";
@@ -112,6 +113,13 @@ export default function DashboardsPage() {
       setLoading(false);
       setLoadError(null);
       router.replace("/login");
+      return;
+    }
+
+    if (shouldRequireEmailVerification(user)) {
+      setLoading(false);
+      setLoadError(null);
+      router.replace("/verify-email");
       return;
     }
 

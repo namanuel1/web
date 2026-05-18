@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { trackEvent } from "@/lib/analytics/client";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { useAuthStore } from "@/store/auth-store";
 import { useSubscription, type UserSubscription } from "@/lib/subscription";
 import { getClientAuth } from "@/lib/firebase";
@@ -245,7 +246,19 @@ function AccountSection({ user, onLogout }: { user: { email: string | null; disp
 export default function SettingsPage() {
   const router = useRouter();
   const { user, loading: authLoading, logout } = useAuthStore();
-  const { subscription, loading: subLoading } = useSubscription(user?.uid || null);
+  const subscriptionUserId = user && !shouldRequireEmailVerification(user) ? user.uid : null;
+  const { subscription, loading: subLoading } = useSubscription(subscriptionUserId);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+    if (shouldRequireEmailVerification(user)) {
+      router.replace("/verify-email");
+    }
+  }, [authLoading, router, user]);
 
   if (authLoading || subLoading) {
     return (

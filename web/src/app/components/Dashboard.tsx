@@ -7,6 +7,7 @@ import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
 import { inferLayoutAction } from "@/lib/analytics/events";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiStream } from "@/lib/api-client";
 import { buildDashboardContext } from "@/lib/dashboard-context";
+import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import type { SavedWidget } from "@/lib/saved-widgets";
 import {
   appendActivity,
@@ -277,7 +278,10 @@ export default function Dashboard({
   hidePromptBar = false,
 }: DashboardProps) {
   const user = useAuthStore((s) => s.user);
-  const { subscription, loading: subscriptionLoading } = useSubscription(user?.uid || null);
+  const subscriptionUserId = !readOnly && user && !shouldRequireEmailVerification(user)
+    ? user.uid
+    : null;
+  const { subscription, loading: subscriptionLoading } = useSubscription(subscriptionUserId);
   const noop = useCallback(() => {}, []);
   const [mounted, setMounted] = useState(false);
   const [widgets, setWidgets] = useState<WidgetData[]>(initialWidgets);
@@ -1751,129 +1755,133 @@ export default function Dashboard({
         </button>
       </div>
 
-      {!readOnly ? (
+      {(!readOnly || topRightControls) ? (
         <div
-          ref={inkControlsRef}
-          className="ink-controls"
+          ref={readOnly ? undefined : inkControlsRef}
+          className={`ink-controls ${readOnly ? "ink-controls-readonly" : ""}`}
           onPointerDown={(e) => e.stopPropagation()}
         >
           {topRightControls}
-          <button
-            type="button"
-            className={`ink-toggle canvas-tools-trigger ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
-            onClick={() => setToolbarOpen((open) => !open)}
-            aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
-            aria-expanded={toolbarOpen}
-            aria-controls="canvas-tools-panel"
-          >
-            <span className="ink-toggle-copy">
-              <span className="ink-toggle-value">Tools</span>
-            </span>
-            <span className="ink-toggle-chevron" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </span>
-          </button>
+          {!readOnly ? (
+            <>
+              <button
+                type="button"
+                className={`ink-toggle canvas-tools-trigger ${toolbarOpen ? "ink-toggle-open" : ""} ${inkTool === "pen" ? "ink-toggle-active" : ""}`}
+                onClick={() => setToolbarOpen((open) => !open)}
+                aria-label={toolbarOpen ? "Collapse canvas tools" : "Expand canvas tools"}
+                aria-expanded={toolbarOpen}
+                aria-controls="canvas-tools-panel"
+              >
+                <span className="ink-toggle-copy">
+                  <span className="ink-toggle-value">Tools</span>
+                </span>
+                <span className="ink-toggle-chevron" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </span>
+              </button>
 
-          <div
-            id="canvas-tools-panel"
-            className={`ink-panel ${toolbarOpen ? "ink-panel-open" : ""}`}
-            aria-hidden={!toolbarOpen}
-          >
-            <button
-              type="button"
-              className={`ink-tool-item ${inkTool === "select" ? "ink-tool-item-active" : ""}`}
-              onClick={() => {
-                endInkStroke();
-                if (inkTool !== "select") {
-                  trackEvent("canvas_tool_change", {
-                    tool_name: "select",
-                    previous_tool_name: inkTool,
-                  });
-                }
-                setInkTool("select");
-              }}
-              aria-label="Selection mode"
-            >
-              <span className="ink-tool-copy">
-                <span className="ink-tool-label">Select</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`ink-tool-item ${inkTool === "pen" ? "ink-tool-item-active" : ""}`}
-              onClick={() => {
-                if (inkTool !== "pen") {
-                  trackEvent("canvas_tool_change", {
-                    tool_name: "pen",
-                    previous_tool_name: inkTool,
-                  });
-                }
-                setInkTool("pen");
-                setSelId(null);
-                setEditId(null);
-                blurActiveEditor();
-              }}
-              aria-label="Pen mode"
-            >
-              <span className="ink-tool-copy">
-                <span className="ink-tool-label">Pen</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="ink-tool-item"
-              onClick={() => {
-                endInkStroke();
-                setInkTool("select");
-                createTextWidget();
-                setToolbarOpen(false);
-              }}
-              aria-label="Text annotation"
-            >
-              <span className="ink-tool-copy">
-                <span className="ink-tool-label">Text</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="ink-tool-item"
-              onClick={() => {
-                endInkStroke();
-                setInkTool("select");
-                setSavedWidgetsOpen(true);
-                setToolbarOpen(false);
-                trackEvent("saved_widgets_open", {
-                  saved_widget_count: savedWidgets.length,
-                });
-              }}
-              aria-label="Saved widgets"
-            >
-              <span className="ink-tool-copy">
-                <span className="ink-tool-label">Saved</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="ink-tool-item"
-              onClick={() => {
-                endInkStroke();
-                if (canvasInk.length > 0) {
-                  trackEvent("canvas_drawing_clear", {
-                    stroke_count: canvasInk.length,
-                  });
-                }
-                setCanvasInk([]);
-              }}
-              aria-label="Clear drawing"
-              disabled={canvasInk.length === 0}
-            >
-              <span className="ink-tool-copy">
-                <span className="ink-tool-label">Clear</span>
-              </span>
-            </button>
-          </div>
+              <div
+                id="canvas-tools-panel"
+                className={`ink-panel ${toolbarOpen ? "ink-panel-open" : ""}`}
+                aria-hidden={!toolbarOpen}
+              >
+                <button
+                  type="button"
+                  className={`ink-tool-item ${inkTool === "select" ? "ink-tool-item-active" : ""}`}
+                  onClick={() => {
+                    endInkStroke();
+                    if (inkTool !== "select") {
+                      trackEvent("canvas_tool_change", {
+                        tool_name: "select",
+                        previous_tool_name: inkTool,
+                      });
+                    }
+                    setInkTool("select");
+                  }}
+                  aria-label="Selection mode"
+                >
+                  <span className="ink-tool-copy">
+                    <span className="ink-tool-label">Select</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`ink-tool-item ${inkTool === "pen" ? "ink-tool-item-active" : ""}`}
+                  onClick={() => {
+                    if (inkTool !== "pen") {
+                      trackEvent("canvas_tool_change", {
+                        tool_name: "pen",
+                        previous_tool_name: inkTool,
+                      });
+                    }
+                    setInkTool("pen");
+                    setSelId(null);
+                    setEditId(null);
+                    blurActiveEditor();
+                  }}
+                  aria-label="Pen mode"
+                >
+                  <span className="ink-tool-copy">
+                    <span className="ink-tool-label">Pen</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ink-tool-item"
+                  onClick={() => {
+                    endInkStroke();
+                    setInkTool("select");
+                    createTextWidget();
+                    setToolbarOpen(false);
+                  }}
+                  aria-label="Text annotation"
+                >
+                  <span className="ink-tool-copy">
+                    <span className="ink-tool-label">Text</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ink-tool-item"
+                  onClick={() => {
+                    endInkStroke();
+                    setInkTool("select");
+                    setSavedWidgetsOpen(true);
+                    setToolbarOpen(false);
+                    trackEvent("saved_widgets_open", {
+                      saved_widget_count: savedWidgets.length,
+                    });
+                  }}
+                  aria-label="Saved widgets"
+                >
+                  <span className="ink-tool-copy">
+                    <span className="ink-tool-label">Saved</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ink-tool-item"
+                  onClick={() => {
+                    endInkStroke();
+                    if (canvasInk.length > 0) {
+                      trackEvent("canvas_drawing_clear", {
+                        stroke_count: canvasInk.length,
+                      });
+                    }
+                    setCanvasInk([]);
+                  }}
+                  aria-label="Clear drawing"
+                  disabled={canvasInk.length === 0}
+                >
+                  <span className="ink-tool-copy">
+                    <span className="ink-tool-label">Clear</span>
+                  </span>
+                </button>
+              </div>
+            </>
+          ) : null}
         </div>
       ) : null}
 

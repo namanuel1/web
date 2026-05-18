@@ -25,6 +25,15 @@ interface AuthState {
   _setUser: (user: User | null) => void;
 }
 
+function getEmailVerificationSettings() {
+  if (typeof window === "undefined") return undefined;
+
+  return {
+    url: `${window.location.origin}/verify-email?fromEmail=1`,
+    handleCodeInApp: false,
+  };
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   loading: true,
@@ -48,7 +57,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const auth = getClientAuth();
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name });
-      await sendEmailVerification(cred.user);
+      await sendEmailVerification(cred.user, getEmailVerificationSettings());
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Registration failed";
       set({ error: msg });

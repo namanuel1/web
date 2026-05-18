@@ -36,9 +36,10 @@ async function handleEmailNotVerified(
     }
   }
 
-  // Still unverified — redirect
-  window.location.href = "/verify-email";
-  // Return original response (redirect will interrupt execution)
+  // Still unverified. Avoid reloading the verification page into a loop.
+  if (window.location.pathname !== "/verify-email") {
+    window.location.replace("/verify-email");
+  }
   return res;
 }
 
