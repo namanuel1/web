@@ -23,7 +23,7 @@ const features: Feature[] = [
     icon: BarChart3,
     title: "Live Data, On Demand",
     description:
-      "Connect to real-time data sources like markets, APIs, and databases. Your canvas always reflects what's happening now.",
+      "Connect to real-time sources like APIs, files, and databases. Your canvas always reflects what's happening now.",
   },
   {
     icon: FileSearch,
@@ -53,7 +53,7 @@ const features: Feature[] = [
     icon: Newspaper,
     title: "Share and Collaborate",
     description:
-      "Turn your canvas into a shareable dashboard, a client deliverable, or a team workspace. One click.",
+      "Turn your canvas into a shareable dashboard, a report, or a team workspace. One click.",
   },
 ];
 

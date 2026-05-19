@@ -13,9 +13,9 @@ import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
 const personas = [
   {
     icon: Search,
-    title: "Financial Research",
+    title: "Planning",
     description:
-      "Build due diligence dashboards with live market data, AI analysis, and competitor comparisons. All on one canvas.",
+      "Build dashboards for projects, decisions, and recurring work. Keep the moving parts on one canvas.",
   },
   {
     icon: Building2,
@@ -25,15 +25,15 @@ const personas = [
   },
   {
     icon: TrendingUp,
-    title: "Sales & GTM",
+    title: "Growth",
     description:
-      "Build pipeline trackers, competitive intel boards, and territory analyses that update themselves.",
+      "Build pipeline views, launch boards, and team trackers that update as the work changes.",
   },
   {
     icon: GraduationCap,
-    title: "Students & Academics",
+    title: "Learning",
     description:
-      "Create research workspaces, data visualizations, and analysis tools. No coding background needed.",
+      "Create study dashboards, data visualizations, and analysis tools. No coding background needed.",
   },
   {
     icon: Users,
@@ -45,7 +45,7 @@ const personas = [
     icon: Briefcase,
     title: "Founders & PMs",
     description:
-      "Build investor dashboards, competitive landscapes, and product analytics. Tools that used to need an engineer.",
+      "Build operating dashboards, product views, and lightweight tools that used to need an engineer.",
   },
 ];
 
@@ -73,7 +73,7 @@ export function UseCases() {
               One platform. Endless use cases.
             </h2>
             <p className="text-[15px] leading-[1.3] text-white/35">
-              From Wall Street to ops teams, see how people build with Modelitt.
+              From solo workflows to team operations, see how people build with Modelitt.
             </p>
           </div>
 

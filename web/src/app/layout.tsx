@@ -23,7 +23,7 @@ const lora = Lora({
 
 export const metadata: Metadata = {
   title: "Modelitt - AI Dashboard",
-  description: "AI-native dashboards that research, build, and update in real time.",
+  description: "AI-native dashboards that build and update in real time.",
 };
 
 export const viewport: Viewport = {

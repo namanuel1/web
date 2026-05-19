@@ -30,9 +30,10 @@ export interface UserSubscription {
   trialStart: Date | null;
   trialEnd: Date | null;
   hasUsedTrial: boolean;
+  introSearchUsed: boolean;
 }
 
-export function checkAccess(subscription: UserSubscription | null): boolean {
+export function checkPlanAccess(subscription: UserSubscription | null): boolean {
   if (!subscription) return false;
   if (subscription.accessRevoked) return false;
   const status = subscription.subscriptionStatus;
@@ -43,9 +44,27 @@ export function checkAccess(subscription: UserSubscription | null): boolean {
   return !!subscription.trialEnd && subscription.trialEnd.getTime() > Date.now();
 }
 
+export function hasIntroSearchCredit(subscription: UserSubscription | null): boolean {
+  if (!subscription) return false;
+  if (subscription.introSearchUsed === true) return false;
+  if (subscription.accessRevoked) return false;
+  if (subscription.hasUsedTrial) return false;
+  if (subscription.stripeCustomerId || subscription.stripeSubscriptionId) return false;
+
+  return true;
+}
+
+export function checkAccess(subscription: UserSubscription | null): boolean {
+  return checkPlanAccess(subscription) || hasIntroSearchCredit(subscription);
+}
+
 export function getAccessMessage(subscription: UserSubscription | null): string {
   if (checkAccess(subscription)) {
     return "";
+  }
+
+  if (subscription?.introSearchUsed) {
+    return "Your included first AI search has been used. Start a free trial to keep building.";
   }
 
   return subscription?.hasUsedTrial
@@ -72,6 +91,7 @@ interface SubscriptionResponse {
     trialStart: string | null;
     trialEnd: string | null;
     hasUsedTrial: boolean;
+    introSearchUsed: boolean;
   } | null;
 }
 
@@ -121,6 +141,7 @@ export function useSubscription(userId: string | null) {
             trialStart: parseDate(s.trialStart),
             trialEnd: parseDate(s.trialEnd),
             hasUsedTrial: s.hasUsedTrial,
+            introSearchUsed: s.introSearchUsed,
           });
         }
         setError(null);

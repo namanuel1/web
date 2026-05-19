@@ -30,6 +30,7 @@ router.get("/", async (req, res) => {
       trialStart: data.trialStart?.toDate()?.toISOString() || null,
       trialEnd: data.trialEnd?.toDate()?.toISOString() || null,
       hasUsedTrial: data.hasUsedTrial === true,
+      introSearchUsed: data.introSearchUsed === true,
     },
   });
 });

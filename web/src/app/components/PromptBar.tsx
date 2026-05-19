@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import PlanPicker from "@/components/billing/PlanPicker";
 import PreferencesDrawer from "./PreferencesDrawer";
 import { trackEvent } from "@/lib/analytics/client";
@@ -20,6 +20,7 @@ const MAX_PDF_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const MAX_SPREADSHEET_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const MAX_ATTACHMENT_CHARS = 30_000;
 const MAX_TOTAL_ATTACHMENT_CHARS = 100_000;
+const OPEN_PROMPT_EVENT = "modelitt:open-prompt";
 const TEXT_FILE_EXTENSIONS = new Set([
   "txt",
   "md",
@@ -231,6 +232,7 @@ interface PromptBarProps {
   aiAccessLoading: boolean;
   aiAccessMessage?: string | null;
   hasUsedTrial?: boolean;
+  introSearchAvailable?: boolean;
 }
 
 export default function PromptBar({
@@ -250,6 +252,7 @@ export default function PromptBar({
   aiAccessLoading,
   aiAccessMessage,
   hasUsedTrial = false,
+  introSearchAvailable = false,
 }: PromptBarProps) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -260,6 +263,7 @@ export default function PromptBar({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [gateRequested, setGateRequested] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -300,6 +304,12 @@ export default function PromptBar({
   }, [aiLocked, isMobileViewport]);
 
   useEffect(() => {
+    if (!aiLocked) {
+      setGateRequested(false);
+    }
+  }, [aiLocked]);
+
+  useEffect(() => {
     if (preferencesOpen) {
       setMobileGateOpen(false);
     }
@@ -319,9 +329,18 @@ export default function PromptBar({
       });
     }
     openedAtRef.current = Date.now();
-    flushSync(() => setOpen(true));
-    focusInput();
-  }, [focusInput, hasSelectedContext, open]);
+    setOpen(true);
+    if (aiLocked) {
+      setGateRequested(true);
+    }
+    window.requestAnimationFrame(focusInput);
+  }, [aiLocked, focusInput, hasSelectedContext, open]);
+
+  useEffect(() => {
+    const openFromOnboarding = () => openCommandBar("prompt_pill");
+    window.addEventListener(OPEN_PROMPT_EVENT, openFromOnboarding);
+    return () => window.removeEventListener(OPEN_PROMPT_EVENT, openFromOnboarding);
+  }, [openCommandBar]);
 
   // Auto-expand when thinking starts, collapse when done
   useEffect(() => {
@@ -462,8 +481,10 @@ export default function PromptBar({
     ? "Checking AI access..."
     : aiLocked
     ? "Open prompt..."
+    : introSearchAvailable
+    ? "First search included"
     : "Create widget...";
-  const showGateCard = aiLocked && (!isMobileViewport || mobileGateOpen);
+  const showGateCard = aiLocked && (isMobileViewport ? mobileGateOpen : gateRequested);
   const gateCard = (
     <div className="cmd-gate-card">
       {isMobileViewport ? (
@@ -518,7 +539,11 @@ export default function PromptBar({
             <path d="M15 4.5V8h3.5" />
           </svg>
         </button>
-        <button className="cmd-pill" onClick={() => openCommandBar("prompt_pill")}>
+        <button
+          className="cmd-pill"
+          data-tour-target="prompt-trigger"
+          onClick={() => openCommandBar("prompt_pill")}
+        >
           <svg className="cmd-pill-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
@@ -590,13 +615,20 @@ export default function PromptBar({
         {/* Input bar */}
         <div
           className={`cmd-open ${isDragOver ? "cmd-open-drop" : ""}`}
+          data-tour-target="prompt-bar"
           onPointerDownCapture={(event) => {
+            if (aiLocked) {
+              setGateRequested(true);
+            }
             if (isMobileViewport && aiLocked) {
               event.preventDefault();
               setMobileGateOpen(true);
             }
           }}
           onFocusCapture={(event) => {
+            if (aiLocked) {
+              setGateRequested(true);
+            }
             if (isMobileViewport && aiLocked) {
               event.preventDefault();
               inputRef.current?.blur();
@@ -627,6 +659,9 @@ export default function PromptBar({
               <button onClick={editingWidgetId ? onCancelEdit : onClearSelection}>&times;</button>
             </div>
           )}
+          {introSearchAvailable && !clarificationQuestion && !editingWidgetId ? (
+            <div className="cmd-intro-badge">First search included</div>
+          ) : null}
           <input
             ref={fileInputRef}
             type="file"
@@ -668,6 +703,7 @@ export default function PromptBar({
           <input
             ref={inputRef}
             type="text"
+            data-tour-target="prompt-input"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
@@ -688,7 +724,9 @@ export default function PromptBar({
                 ? "Describe a new widget, or refer to the selected element..."
                 : aiLocked
                 ? "Describe a widget..."
-                : "Describe a widget... e.g. stock chart, news feed, weather"
+                : introSearchAvailable
+                ? "Use your first search... e.g. Tesla stock tracker"
+                : "Describe a widget... e.g. news timeline, stock tracker"
             }
             className="cmd-input"
             disabled={inputDisabled}

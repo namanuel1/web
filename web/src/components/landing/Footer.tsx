@@ -13,8 +13,8 @@ export function Footer() {
               Modelitt
             </h3>
             <p className="max-w-[280px] text-[13px] leading-[1.3] text-white/25">
-              Turn ideas into live dashboards with AI. Research, visualize,
-              and share. No code required.
+              Turn ideas into live dashboards with AI. Build, visualize, and
+              share. No code required.
             </p>
           </div>
 

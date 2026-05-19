@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { startTransition, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Widget, { WidgetData } from "./Widget";
 import PromptBar, { type PromptAttachment } from "./PromptBar";
 import { trackEvent, trackWorkspaceEngaged } from "@/lib/analytics/client";
@@ -20,10 +20,16 @@ import {
 import { resolveDashboardRequest, type ResolutionResult } from "@/lib/request-intent";
 import { useAuthStore } from "@/store/auth-store";
 import {
-  checkAccess,
+  checkPlanAccess,
   getAccessMessage,
+  hasIntroSearchCredit,
   useSubscription,
 } from "@/lib/subscription";
+import {
+  hasSeenOnboarding,
+  markOnboardingSeen,
+  WorkspaceOnboarding,
+} from "@/app/dashboards/components/OnboardingTour";
 
 const STORAGE = "canvas-widgets";
 const GRID = 20;
@@ -311,6 +317,8 @@ export default function Dashboard({
   const [inkTool, setInkTool] = useState<InkTool>("select");
   const [, setIsDrawing] = useState(false);
   const [toolbarOpen, setToolbarOpen] = useState(false);
+  const [introSearchConsumed, setIntroSearchConsumed] = useState(false);
+  const [showWorkspaceOnboarding, setShowWorkspaceOnboarding] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const inkControlsRef = useRef<HTMLDivElement>(null);
   const ix = useRef<Ix>({ t: "none" });
@@ -322,10 +330,20 @@ export default function Dashboard({
     worldMidpoint: InkPoint;
   } | null>(null);
   const raf = useRef(0);
-  const hasAiAccess = checkAccess(subscription);
+  const hasPlanAccess = checkPlanAccess(subscription);
+  const introSearchAvailable = hasIntroSearchCredit(subscription) && !introSearchConsumed;
+  const hasAiAccess = hasPlanAccess || introSearchAvailable;
+  const effectiveSubscription = useMemo(
+    () => (
+      introSearchConsumed && subscription
+        ? { ...subscription, introSearchUsed: true }
+        : subscription
+    ),
+    [introSearchConsumed, subscription],
+  );
   const aiAccessMessage = subscriptionLoading
     ? "Checking your plan access. Try again in a moment."
-    : getAccessMessage(subscription);
+    : getAccessMessage(effectiveSubscription);
 
   // Mirrors for stable callbacks
   const wRef = useRef(widgets);
@@ -343,6 +361,30 @@ export default function Dashboard({
 
   // Mark mounted
   useEffect(() => { setMounted(true); }, []);
+
+  useEffect(() => {
+    setIntroSearchConsumed(false);
+  }, [subscriptionUserId, subscription?.introSearchUsed]);
+
+  useEffect(() => {
+    if (readOnly || !mounted || !user || widgets.length > 0 || canvasInk.length > 0) return;
+    if (!hasSeenOnboarding("workspace", user.uid)) {
+      setShowWorkspaceOnboarding(true);
+    }
+  }, [canvasInk.length, mounted, readOnly, user, widgets.length]);
+
+  const closeWorkspaceOnboarding = useCallback(() => {
+    if (user) {
+      markOnboardingSeen("workspace", user.uid);
+    }
+    setShowWorkspaceOnboarding(false);
+  }, [user]);
+
+  const consumeIntroSearchIfNeeded = useCallback(() => {
+    if (!hasPlanAccess && introSearchAvailable) {
+      setIntroSearchConsumed(true);
+    }
+  }, [hasPlanAccess, introSearchAvailable]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -907,12 +949,12 @@ export default function Dashboard({
     }
 
     if (!hasAiAccess) {
-      setError(getAccessMessage(subscription));
+      setError(getAccessMessage(effectiveSubscription));
       return false;
     }
 
     return true;
-  }, [hasAiAccess, subscription, subscriptionLoading]);
+  }, [effectiveSubscription, hasAiAccess, subscriptionLoading]);
 
   const runTextEdit = useCallback(async (targetId: string, prompt: string) => {
     if (!ensureAiAccess()) {
@@ -959,8 +1001,9 @@ export default function Dashboard({
       setHasFailureState(true);
     } finally {
       setLoading(false);
+      consumeIntroSearchIfNeeded();
     }
-  }, [ensureAiAccess]);
+  }, [consumeIntroSearchIfNeeded, ensureAiAccess]);
 
   const runTextLayoutEdit = useCallback((targetId: string, prompt: string) => {
     const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
@@ -1180,7 +1223,7 @@ export default function Dashboard({
           if (evt.type === "chunk") {
             continue;
           } else if (evt.type === "research_phase_started") {
-            setThinking(prev => appendThinkingLine(prev, "Researching sources..."));
+            setThinking(prev => appendThinkingLine(prev, "Checking sources..."));
           } else if (evt.type === "tool_started") {
             const status = getToolStatusMessage(evt.tool, evt.summary);
             if (status) {
@@ -1307,8 +1350,9 @@ export default function Dashboard({
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
       setLoading(false);
+      consumeIntroSearchIfNeeded();
     }
-  }, [dashboardId, editId, recordActivity, selId]);
+  }, [consumeIntroSearchIfNeeded, dashboardId, editId, recordActivity, selId]);
 
   const submit = useCallback(async (prompt: string, attachments: PromptAttachment[]) => {
     if (!ensureAiAccess()) {
@@ -1679,9 +1723,9 @@ export default function Dashboard({
 
       {/* Empty state */}
       {!widgets.length && !canvasInk.length && !loading && (
-        <div className="empty">
+        <div className="empty" data-tour-target="workspace-canvas">
           <div className="empty-glow" />
-          <div className="empty-title">{readOnly ? "Shared dashboard is empty" : "Your canvas is empty"}</div>
+          <div className="empty-title">{readOnly ? "Shared dashboard is empty" : "Start with a prompt"}</div>
           {readOnly ? (
             <div className="empty-sub">This shared dashboard does not contain any widgets yet.</div>
           ) : (
@@ -1690,13 +1734,17 @@ export default function Dashboard({
                 {subscriptionLoading
                   ? "Checking your plan access..."
                   : hasAiAccess
-                  ? "Create widgets with AI to build your"
+                  ? introSearchAvailable
+                    ? "Your first AI search is included."
+                    : "Ask for a table, chart,"
                   : aiAccessMessage}
                 <br />
                 {subscriptionLoading
                   ? "This usually takes a moment."
                   : hasAiAccess
-                  ? "financial research dashboard"
+                  ? introSearchAvailable
+                    ? "Try a project tracker, summary, or monitor."
+                    : "summary, tracker, or monitor."
                   : "Open billing to unlock the prompt bar."}
               </div>
               <div className="empty-keys">
@@ -1958,6 +2006,13 @@ export default function Dashboard({
           aiAccessLoading={subscriptionLoading}
           aiAccessMessage={subscriptionLoading ? null : aiAccessMessage}
           hasUsedTrial={subscription?.hasUsedTrial ?? false}
+          introSearchAvailable={introSearchAvailable}
+        />
+      ) : null}
+      {showWorkspaceOnboarding ? (
+        <WorkspaceOnboarding
+          introSearchAvailable={introSearchAvailable}
+          onDone={closeWorkspaceOnboarding}
         />
       ) : null}
     </div>

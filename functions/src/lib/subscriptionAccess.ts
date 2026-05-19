@@ -35,14 +35,30 @@ export function hasAiFeatureAccess(userData: Record<string, unknown> | null | un
   return !!trialEnd && trialEnd.getTime() > Date.now();
 }
 
+export function hasIntroSearchCredit(userData: Record<string, unknown> | null | undefined): boolean {
+  if (userData?.introSearchUsed === true) return false;
+  if (userData?.accessRevoked === true) return false;
+  if (userData?.hasUsedTrial === true) return false;
+  if (typeof userData?.stripeCustomerId === "string" && userData.stripeCustomerId) return false;
+  if (typeof userData?.stripeSubscriptionId === "string" && userData.stripeSubscriptionId) return false;
+
+  return true;
+}
+
+export function hasAiFeatureAccessOrIntroSearch(
+  userData: Record<string, unknown> | null | undefined,
+): boolean {
+  return hasAiFeatureAccess(userData) || hasIntroSearchCredit(userData);
+}
+
 export function getAiFeatureAccessError(
   userData: Record<string, unknown> | null | undefined,
 ): string {
-  if (hasAiFeatureAccess(userData)) {
+  if (hasAiFeatureAccessOrIntroSearch(userData)) {
     return "";
   }
 
   return userData?.hasUsedTrial === true
     ? "AI features require an active subscription."
-    : "AI features require an active subscription or free trial.";
+    : "Your included first AI search has been used. Start a free trial to keep building.";
 }

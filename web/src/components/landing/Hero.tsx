@@ -99,7 +99,7 @@ export function Hero() {
             {/* Subtitle */}
             <p className="mx-auto max-w-[520px] text-[1.05rem] leading-[1.3] text-white/40 md:text-[1.15rem]">
               Describe what you need. Get a live, interactive dashboard, powered
-              by AI that researches, builds, and updates in real time.
+              by AI that builds and updates in real time.
             </p>
           </div>
 

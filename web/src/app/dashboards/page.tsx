@@ -11,6 +11,11 @@ import { migrateLocalStorage } from "@/lib/migrate-local";
 import DashboardPreviewSurface, {
   type DashboardPreviewWidget,
 } from "@/app/dashboards/components/DashboardPreviewSurface";
+import {
+  DashboardListOnboarding,
+  hasSeenOnboarding,
+  markOnboardingSeen,
+} from "@/app/dashboards/components/OnboardingTour";
 import { useDashboardTransition } from "@/app/dashboards/components/DashboardTransitionProvider";
 
 interface DashboardMeta {
@@ -97,6 +102,7 @@ export default function DashboardsPage() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const fetchDashboards = useCallback(async () => {
@@ -170,6 +176,20 @@ export default function DashboardsPage() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuId]);
 
+  useEffect(() => {
+    if (!user || loading || loadError || dashboards.length > 0) return;
+    if (!hasSeenOnboarding("dashboard-list", user.uid)) {
+      setShowOnboarding(true);
+    }
+  }, [dashboards.length, loadError, loading, user]);
+
+  function closeOnboarding() {
+    if (user) {
+      markOnboardingSeen("dashboard-list", user.uid);
+    }
+    setShowOnboarding(false);
+  }
+
   async function handleCreate(sourceSurface: "dashboard_header_create" | "dashboard_empty_state_create" = "dashboard_header_create") {
     setCreating(true);
     try {
@@ -178,6 +198,9 @@ export default function DashboardsPage() {
       });
       trackEvent("dashboard_create", { source_surface: sourceSurface });
       trackWorkspaceEngaged("dashboard_create");
+      if (user) {
+        markOnboardingSeen("dashboard-list", user.uid);
+      }
       router.push(`/dashboards/${data.id}`);
     } catch (e) {
       console.error("Failed to create dashboard:", e);
@@ -340,12 +363,13 @@ export default function DashboardsPage() {
               </h1>
               <p className="mt-1.5 text-[13px] text-white/[0.18]">
                 {dashboards.length === 0
-                  ? "Create your first dashboard to get started"
+                  ? "Create your first dashboard"
                   : `${dashboards.length} dashboard${dashboards.length !== 1 ? "s" : ""}`}
               </p>
             </div>
             <button
               className="group flex items-center gap-2 rounded-[12px] bg-[#E1CA96] px-5 py-2.5 text-[13px] font-semibold text-[#111] shadow-[0_0_0_1px_rgba(225,202,150,0.2),0_1px_3px_rgba(0,0,0,0.3),0_0_20px_rgba(225,202,150,0.06)] transition-all duration-200 hover:brightness-[1.04] hover:shadow-[0_0_0_1px_rgba(225,202,150,0.3),0_4px_12px_rgba(0,0,0,0.35),0_0_32px_rgba(225,202,150,0.1)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              data-tour-target="dashboard-create"
               onClick={() => void handleCreate("dashboard_header_create")}
               disabled={creating}
             >
@@ -359,7 +383,7 @@ export default function DashboardsPage() {
 
           {dashboards.length === 0 ? (
             /* Empty state */
-            <div className="mx-auto max-w-[400px] flex flex-col items-center rounded-3xl border border-dashed border-white/[0.05] bg-white/[0.01] py-20 px-8">
+            <div className="mx-auto flex max-w-[520px] flex-col items-center rounded-2xl border border-dashed border-white/[0.07] bg-white/[0.015] px-8 py-16 text-center">
               <div className="relative mb-6">
                 <div className="absolute -inset-4 rounded-full bg-[#E1CA96]/[0.04] blur-xl" />
                 <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E1CA96]/[0.06] ring-1 ring-[#E1CA96]/[0.08]">
@@ -370,12 +394,22 @@ export default function DashboardsPage() {
                   </svg>
                 </div>
               </div>
-              <h2 className="mb-1.5 text-[15px] font-semibold text-white/60">No dashboards yet</h2>
-              <p className="mb-8 text-center text-[13px] leading-[1.3] text-white/20">
-                Build AI-powered dashboards with<br />real-time data and custom widgets
+              <h2 className="mb-2 text-[18px] font-semibold text-white/72">Start your first dashboard</h2>
+              <p className="max-w-[390px] text-[13px] leading-[1.55] text-white/30">
+                Create a clean workspace for live widgets, notes, and anything you want to track.
               </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
+                {["Project tracker", "Weekly plan", "Team dashboard"].map((example) => (
+                  <span
+                    key={example}
+                    className="rounded-lg border border-white/[0.06] bg-white/[0.025] px-3 py-1.5 text-[11px] font-medium text-white/28"
+                  >
+                    {example}
+                  </span>
+                ))}
+              </div>
               <button
-                className="flex items-center gap-2 rounded-xl bg-white/[0.05] px-6 py-3 text-[13px] font-medium text-white/40 ring-1 ring-white/[0.06] transition-all duration-200 hover:bg-white/[0.08] hover:text-white/60 hover:ring-white/[0.1] cursor-pointer"
+                className="mt-8 flex items-center gap-2 rounded-xl bg-white/[0.05] px-6 py-3 text-[13px] font-medium text-white/48 ring-1 ring-white/[0.06] transition-all duration-200 hover:bg-white/[0.08] hover:text-white/72 hover:ring-white/[0.1] cursor-pointer"
                 onClick={() => void handleCreate("dashboard_empty_state_create")}
                 disabled={creating}
               >
@@ -383,7 +417,7 @@ export default function DashboardsPage() {
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                Create your first dashboard
+                Create dashboard
               </button>
             </div>
           ) : (
@@ -520,6 +554,11 @@ export default function DashboardsPage() {
           )}
         </div>
       </div>
+      {showOnboarding ? (
+        <DashboardListOnboarding
+          onSkip={closeOnboarding}
+        />
+      ) : null}
     </div>
   );
 }
