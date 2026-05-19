@@ -155,7 +155,7 @@ function PlanCard({
         <p className="text-[12px] text-white/20">
           {featured
             ? "Best value for teams shipping every week. 5-day free trial included."
-            : "Flexible option when you need dashboards on demand. Try free for 1 month."}
+            : "Flexible option when you need dashboards on demand. Try free for 5 days."}
         </p>
         <button
           onClick={handleCheckout}

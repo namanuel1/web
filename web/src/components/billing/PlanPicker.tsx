@@ -67,7 +67,7 @@ export default function PlanPicker({
         </div>
         <div className={`h-px w-full bg-linear-to-r from-white/[0.06] to-transparent ${compact ? "mt-2.5" : "mt-3"}`} />
         <span className={`text-[12px] leading-[1.3] text-white/30 ${compact ? "mt-2.5" : "mt-3"}`}>
-          {hasUsedTrial ? "Cancel anytime." : "1-month free trial. Cancel anytime."}
+          {hasUsedTrial ? "Cancel anytime." : "5-day free trial. Cancel anytime."}
         </span>
         <div className={`flex w-full items-center justify-center gap-2 rounded-xl bg-white/[0.06] text-[13px] font-medium text-white/60 ring-1 ring-white/[0.06] transition-all duration-300 group-hover:bg-white/[0.1] group-hover:text-white/80 group-hover:ring-white/[0.1] ${compact ? "mt-3 py-2" : "mt-4 py-2.5"}`}>
           {loading === "standard_monthly" ? (
@@ -93,7 +93,7 @@ export default function PlanPicker({
         </div>
         <div className={`h-px w-full bg-linear-to-r from-[#E1CA96]/[0.1] to-transparent ${compact ? "mt-2.5" : "mt-3"}`} />
         <span className={`text-[12px] leading-[1.3] text-white/30 ${compact ? "mt-2.5" : "mt-3"}`}>
-          {hasUsedTrial ? "Annual billing." : "1-month free trial. Annual billing."}
+          {hasUsedTrial ? "Annual billing." : "5-day free trial. Annual billing."}
         </span>
         <div className={`flex w-full items-center justify-center gap-2 rounded-xl bg-[#E1CA96] text-[13px] font-semibold text-[#111] shadow-[0_0_24px_rgba(225,202,150,0.1)] transition-all duration-300 group-hover:shadow-[0_0_32px_rgba(225,202,150,0.15)] ${compact ? "mt-3 py-2" : "mt-4 py-2.5"}`}>
           {loading === "standard_yearly" ? (
