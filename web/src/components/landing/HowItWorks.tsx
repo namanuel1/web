@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState, useSyncExternalStore } from "react";
+import { useRef, useEffect } from "react";
 
 const FRAME_INDICES = [
   1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
@@ -19,8 +19,6 @@ const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
 const SPRITE_COLUMNS = 5;
 const SPRITE_ROWS = 7;
 const PHONE_QUERY = "(max-width: 640px)";
-const TRANSPARENT_PIXEL =
-  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FRAME_TO_SPRITE_INDEX = new Map(
   UNIQUE_FRAMES.map((frameNum, index) => [frameNum, index]),
 );
@@ -48,22 +46,6 @@ function preloadMobileFrame(frameNum: number) {
   image.src = mobileFrameSrc(frameNum);
 }
 
-function subscribeToPhoneViewport(callback: () => void) {
-  if (typeof window === "undefined") return () => undefined;
-
-  const query = window.matchMedia(PHONE_QUERY);
-  query.addEventListener("change", callback);
-  return () => query.removeEventListener("change", callback);
-}
-
-function getPhoneViewportSnapshot() {
-  return typeof window !== "undefined" && window.matchMedia(PHONE_QUERY).matches;
-}
-
-function getServerPhoneViewportSnapshot() {
-  return false;
-}
-
 const steps = [
   { label: "Start with an empty canvas", start: 0, end: 0.14 },
   { label: "Describe what you want", start: 0.14, end: 0.41 },
@@ -71,78 +53,180 @@ const steps = [
   { label: "Widget is live", start: 0.8, end: 1.0 },
 ];
 
+function getZoomScale(progress: number) {
+  if (progress < 0.08) {
+    return 1 + (progress / 0.08) * 0.45;
+  } else if (progress < 0.36) {
+    return 1.45;
+  } else if (progress < 0.48) {
+    const t = (progress - 0.36) / 0.12;
+    return 1.45 - t * 0.45;
+  }
+  return 1;
+}
+
+function getZoomOrigin(progress: number) {
+  return progress < 0.48 ? "50% 100%" : "50% 50%";
+}
+
+function getActiveStep(progress: number) {
+  const currentStep = steps.findIndex(
+    (step) => progress >= step.start && progress < step.end,
+  );
+  return currentStep === -1 ? steps.length - 1 : currentStep;
+}
+
+function getStepCircleClass(isActive: boolean) {
+  return `flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold transition-all duration-500 ${
+    isActive
+      ? "bg-[#E1CA96]/20 text-[#E1CA96] ring-1 ring-[#E1CA96]/30"
+      : "bg-white/[0.04] text-white/20 ring-1 ring-white/[0.06]"
+  }`;
+}
+
+function getStepLabelClass(isActive: boolean) {
+  return `text-[13px] font-medium transition-all duration-500 whitespace-nowrap ${
+    isActive ? "text-white/80" : "text-white/20 hidden md:inline"
+  }`;
+}
+
+function getStepConnectorClass(isActive: boolean) {
+  return `h-full transition-colors duration-500 ${
+    isActive ? "bg-[#E1CA96]/30" : "bg-white/[0.06]"
+  }`;
+}
+
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
-  const isPhoneViewport = useSyncExternalStore(
-    subscribeToPhoneViewport,
-    getPhoneViewportSnapshot,
-    getServerPhoneViewportSnapshot,
-  );
-  const [{ frameIdx, progress }, setAnimationState] = useState({
-    frameIdx: 0,
-    progress: 0,
-  });
-  const activeFrameNum = FRAME_INDICES[frameIdx];
-  const [displayedMobileFrameNum, setDisplayedMobileFrameNum] = useState(activeFrameNum);
-  const pendingMobileFrameNum =
-    isPhoneViewport && activeFrameNum !== displayedMobileFrameNum ? activeFrameNum : null;
+  const zoomRef = useRef<HTMLDivElement>(null);
+  const mobileFrameRef = useRef<HTMLImageElement>(null);
+  const mobilePendingFrameRef = useRef<HTMLImageElement>(null);
+  const desktopSpriteRef = useRef<HTMLImageElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const stepCircleRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const stepLabelRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const stepConnectorRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   useEffect(() => {
-    let rafId = 0;
+    let running = true;
+    let isPhoneViewport = window.matchMedia(PHONE_QUERY).matches;
+    let currentFrameIdx = -1;
+    let currentProgress = -1;
+    let currentStep = -1;
+    let displayedMobileFrameNum = FRAME_INDICES[0];
+    let pendingMobileFrameNum: number | null = null;
+    let pendingToken = 0;
 
-    const update = () => {
-      rafId = 0;
+    const phoneQuery = window.matchMedia(PHONE_QUERY);
+    const handlePhoneQueryChange = () => {
+      isPhoneViewport = phoneQuery.matches;
+      pendingMobileFrameNum = null;
+      pendingToken += 1;
+    };
 
+    phoneQuery.addEventListener("change", handlePhoneQueryChange);
+
+    if (mobileFrameRef.current) {
+      mobileFrameRef.current.src = mobileFrameSrc(displayedMobileFrameNum);
+    }
+
+    const updateSteps = (activeStep: number) => {
+      for (let i = 0; i < steps.length; i += 1) {
+        const circle = stepCircleRefs.current[i];
+        const label = stepLabelRefs.current[i];
+        const connector = stepConnectorRefs.current[i];
+
+        if (circle) circle.className = getStepCircleClass(i <= activeStep);
+        if (label) label.className = getStepLabelClass(i === activeStep);
+        if (connector) connector.className = getStepConnectorClass(i < activeStep);
+      }
+    };
+
+    const showMobileFrame = (frameNum: number) => {
+      if (frameNum === displayedMobileFrameNum || frameNum === pendingMobileFrameNum) return;
+
+      const pendingImage = mobilePendingFrameRef.current;
+      const currentImage = mobileFrameRef.current;
+      if (!pendingImage || !currentImage) return;
+
+      pendingMobileFrameNum = frameNum;
+      pendingToken += 1;
+      const token = pendingToken;
+      const nextSrc = mobileFrameSrc(frameNum);
+
+      pendingImage.onload = () => {
+        if (token !== pendingToken || pendingMobileFrameNum !== frameNum) return;
+
+        currentImage.src = nextSrc;
+        displayedMobileFrameNum = frameNum;
+        pendingMobileFrameNum = null;
+      };
+      pendingImage.src = nextSrc;
+    };
+
+    const tick = () => {
+      if (!running) return;
       const section = sectionRef.current;
+
       if (section) {
         const rect = section.getBoundingClientRect();
         const scrollable = section.offsetHeight - window.innerHeight;
 
         if (scrollable > 0) {
-          const nextProgress = Math.max(0, Math.min(1, -rect.top / scrollable));
-          const nextFrameIdx = Math.min(TOTAL - 1, Math.floor(nextProgress * TOTAL));
+          const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
+          const frameIdx = Math.min(TOTAL - 1, Math.floor(progress * TOTAL));
+          const frameNum = FRAME_INDICES[frameIdx];
 
-          setAnimationState((previous) => {
-            if (
-              previous.frameIdx === nextFrameIdx &&
-              Math.abs(previous.progress - nextProgress) < 0.001
-            ) {
-              return previous;
+          if (Math.abs(progress - currentProgress) >= 0.001) {
+            currentProgress = progress;
+
+            if (progressRef.current) {
+              progressRef.current.style.width = `${progress * 100}%`;
             }
 
-            return { frameIdx: nextFrameIdx, progress: nextProgress };
-          });
+            if (zoomRef.current) {
+              zoomRef.current.style.transform = `scale(${getZoomScale(progress)})`;
+              zoomRef.current.style.transformOrigin = getZoomOrigin(progress);
+            }
+
+            const activeStep = getActiveStep(progress);
+            if (activeStep !== currentStep) {
+              currentStep = activeStep;
+              updateSteps(activeStep);
+            }
+          }
+
+          if (frameIdx !== currentFrameIdx) {
+            currentFrameIdx = frameIdx;
+
+            if (desktopSpriteRef.current) {
+              desktopSpriteRef.current.style.transform = getSpriteTransform(frameNum);
+            }
+
+            if (isPhoneViewport) {
+              showMobileFrame(frameNum);
+
+              for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + 8); i += 1) {
+                preloadMobileFrame(FRAME_INDICES[i]);
+              }
+            }
+          }
         }
       }
+
+      window.requestAnimationFrame(tick);
     };
 
-    const scheduleUpdate = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(update);
-    };
-
-    scheduleUpdate();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
+    updateSteps(0);
+    window.requestAnimationFrame(tick);
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
+      running = false;
+      phoneQuery.removeEventListener("change", handlePhoneQueryChange);
     };
   }, []);
 
   useEffect(() => {
-    if (!isPhoneViewport) return;
-
-    for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + 8); i += 1) {
-      preloadMobileFrame(FRAME_INDICES[i]);
-    }
-  }, [activeFrameNum, frameIdx, isPhoneViewport]);
-
-  useEffect(() => {
-    if (!isPhoneViewport) return;
-
     let cancelled = false;
     let cursor = 0;
     let timeoutId: number | undefined;
@@ -166,31 +250,7 @@ export function HowItWorks() {
       cancelled = true;
       if (timeoutId) window.clearTimeout(timeoutId);
     };
-  }, [isPhoneViewport]);
-
-  const currentStep = steps.findIndex(
-    (s) => progress >= s.start && progress < s.end
-  );
-  const activeStep = currentStep === -1 ? steps.length - 1 : currentStep;
-
-  // Zoom in on chat box during typing, zoom out when AI builds
-  const zoomScale = (() => {
-    if (progress < 0.08) {
-      // Ease into zoom during empty canvas
-      return 1 + (progress / 0.08) * 0.45;
-    } else if (progress < 0.36) {
-      // Hold zoomed in during typing + submit
-      return 1.45;
-    } else if (progress < 0.48) {
-      // Ease back out as AI starts building
-      const t = (progress - 0.36) / 0.12;
-      return 1.45 - t * 0.45;
-    }
-    return 1;
-  })();
-
-  // Anchor zoom at the bottom so the chat box stays fully visible
-  const zoomOrigin = progress < 0.48 ? "50% 100%" : "50% 50%";
+  }, []);
 
   return (
     <section
@@ -216,46 +276,32 @@ export function HowItWorks() {
           <div className="relative mx-auto max-w-[820px]">
             <div className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-2xl shadow-black/50">
               <div
+                ref={zoomRef}
                 className="relative w-full transition-transform duration-300 ease-out"
                 style={{
                   aspectRatio: "16/9",
-                  transform: `scale(${zoomScale})`,
-                  transformOrigin: zoomOrigin,
+                  transform: "scale(1)",
+                  transformOrigin: "50% 100%",
                   willChange: "transform",
                 }}
               >
-                <picture>
-                  <source
-                    media={PHONE_QUERY}
-                    srcSet={mobileFrameSrc(displayedMobileFrameNum)}
-                    type="image/webp"
-                  />
-                  <img
-                    src={TRANSPARENT_PIXEL}
-                    alt=""
-                    decoding="async"
-                    className="absolute inset-0 h-full w-full object-cover"
-                    draggable={false}
-                  />
-                </picture>
-
-                {pendingMobileFrameNum !== null && (
-                  <picture key={pendingMobileFrameNum}>
-                    <source
-                      media={PHONE_QUERY}
-                      srcSet={mobileFrameSrc(pendingMobileFrameNum)}
-                      type="image/webp"
-                    />
-                    <img
-                      src={TRANSPARENT_PIXEL}
-                      alt=""
-                      decoding="async"
-                      onLoad={() => setDisplayedMobileFrameNum(pendingMobileFrameNum)}
-                      className="absolute inset-0 h-full w-full object-cover opacity-0"
-                      draggable={false}
-                    />
-                  </picture>
-                )}
+                <img
+                  ref={mobileFrameRef}
+                  src={mobileFrameSrc(FRAME_INDICES[0])}
+                  alt=""
+                  decoding="async"
+                  fetchPriority="high"
+                  className="absolute inset-0 h-full w-full object-cover sm:hidden"
+                  draggable={false}
+                />
+                <img
+                  ref={mobilePendingFrameRef}
+                  src={mobileFrameSrc(FRAME_INDICES[0])}
+                  alt=""
+                  decoding="async"
+                  className="absolute inset-0 h-full w-full object-cover opacity-0 sm:hidden"
+                  draggable={false}
+                />
 
                 <picture>
                   <source
@@ -264,16 +310,17 @@ export function HowItWorks() {
                     type="image/webp"
                   />
                   <img
-                    src={TRANSPARENT_PIXEL}
+                    ref={desktopSpriteRef}
+                    src="/workflow-frames-optimized/desktop-sprite-1280.webp"
                     alt=""
                     decoding="async"
                     fetchPriority="high"
-                    className="absolute left-0 top-0 max-w-none select-none"
+                    className="absolute left-0 top-0 hidden max-w-none select-none sm:block"
                     draggable={false}
                     style={{
                       width: `${SPRITE_COLUMNS * 100}%`,
                       height: `${SPRITE_ROWS * 100}%`,
-                      transform: getSpriteTransform(activeFrameNum),
+                      transform: getSpriteTransform(FRAME_INDICES[0]),
                       willChange: "transform",
                     }}
                   />
@@ -285,8 +332,9 @@ export function HowItWorks() {
             {/* Progress bar */}
             <div className="mt-4 h-[2px] w-full overflow-hidden rounded-full bg-white/[0.06]">
               <div
+                ref={progressRef}
                 className="h-full rounded-full bg-[#E1CA96]/60"
-                style={{ width: `${progress * 100}%` }}
+                style={{ width: "0%" }}
               />
             </div>
           </div>
@@ -300,20 +348,18 @@ export function HowItWorks() {
               >
                 <div className="flex items-center gap-2.5">
                   <div
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold transition-all duration-500 ${
-                      i <= activeStep
-                        ? "bg-[#E1CA96]/20 text-[#E1CA96] ring-1 ring-[#E1CA96]/30"
-                        : "bg-white/[0.04] text-white/20 ring-1 ring-white/[0.06]"
-                    }`}
+                    ref={(node) => {
+                      stepCircleRefs.current[i] = node;
+                    }}
+                    className={getStepCircleClass(i === 0)}
                   >
                     {i + 1}
                   </div>
                   <span
-                    className={`text-[13px] font-medium transition-all duration-500 whitespace-nowrap ${
-                      i === activeStep
-                        ? "text-white/80"
-                        : "text-white/20 hidden md:inline"
-                    }`}
+                    ref={(node) => {
+                      stepLabelRefs.current[i] = node;
+                    }}
+                    className={getStepLabelClass(i === 0)}
                   >
                     {step.label}
                   </span>
@@ -322,9 +368,10 @@ export function HowItWorks() {
                 {i < steps.length - 1 && (
                   <div className="hidden h-px w-6 md:block lg:w-10">
                     <div
-                      className={`h-full transition-colors duration-500 ${
-                        i < activeStep ? "bg-[#E1CA96]/30" : "bg-white/[0.06]"
-                      }`}
+                      ref={(node) => {
+                        stepConnectorRefs.current[i] = node;
+                      }}
+                      className={getStepConnectorClass(false)}
                     />
                   </div>
                 )}
