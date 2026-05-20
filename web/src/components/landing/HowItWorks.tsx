@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState, useSyncExternalStore } from "react";
+import { useRef, useEffect, useState } from "react";
 
 const FRAME_INDICES = [
   1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
@@ -18,39 +18,18 @@ const TOTAL = FRAME_INDICES.length;
 const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
 const SPRITE_COLUMNS = 5;
 const SPRITE_ROWS = 7;
-const MOBILE_SPRITE_QUERY = "(max-width: 640px)";
-const MOBILE_SPRITE_IMAGE =
-  'image-set(url("/workflow-frames-optimized/mobile-sprite-720.webp") 1x, url("/workflow-frames-optimized/mobile-sprite-1024.webp") 2x)';
-const DESKTOP_SPRITE_IMAGE =
-  'url("/workflow-frames-optimized/desktop-sprite-1280.webp")';
 const FRAME_TO_SPRITE_INDEX = new Map(
   UNIQUE_FRAMES.map((frameNum, index) => [frameNum, index]),
 );
 
-function getSpritePosition(frameNum: number) {
+function getSpriteTransform(frameNum: number) {
   const spriteIndex = FRAME_TO_SPRITE_INDEX.get(frameNum) ?? 0;
   const column = spriteIndex % SPRITE_COLUMNS;
   const row = Math.floor(spriteIndex / SPRITE_COLUMNS);
-  const x = (column / (SPRITE_COLUMNS - 1)) * 100;
-  const y = (row / (SPRITE_ROWS - 1)) * 100;
+  const x = column * (100 / SPRITE_COLUMNS);
+  const y = row * (100 / SPRITE_ROWS);
 
-  return `${x}% ${y}%`;
-}
-
-function subscribeToMobileSprite(callback: () => void) {
-  if (typeof window === "undefined") return () => undefined;
-
-  const query = window.matchMedia(MOBILE_SPRITE_QUERY);
-  query.addEventListener("change", callback);
-  return () => query.removeEventListener("change", callback);
-}
-
-function getMobileSpriteSnapshot() {
-  return typeof window !== "undefined" && window.matchMedia(MOBILE_SPRITE_QUERY).matches;
-}
-
-function getServerMobileSpriteSnapshot() {
-  return false;
+  return `translate3d(-${x}%, -${y}%, 0)`;
 }
 
 const steps = [
@@ -62,17 +41,11 @@ const steps = [
 
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
-  const useMobileSprite = useSyncExternalStore(
-    subscribeToMobileSprite,
-    getMobileSpriteSnapshot,
-    getServerMobileSpriteSnapshot,
-  );
   const [{ frameIdx, progress }, setAnimationState] = useState({
     frameIdx: 0,
     progress: 0,
   });
   const activeFrameNum = FRAME_INDICES[frameIdx];
-  const [shouldLoadSprite, setShouldLoadSprite] = useState(false);
 
   useEffect(() => {
     let running = true;
@@ -108,36 +81,6 @@ export function HowItWorks() {
     requestAnimationFrame(tick);
     return () => {
       running = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const loadSprite = () => {
-      setShouldLoadSprite(true);
-    };
-
-    if (typeof IntersectionObserver === "undefined") {
-      const rafId = requestAnimationFrame(loadSprite);
-      return () => cancelAnimationFrame(rafId);
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-
-        observer.disconnect();
-        loadSprite();
-      },
-      { rootMargin: "1000px 0px" },
-    );
-
-    observer.observe(section);
-
-    return () => {
-      observer.disconnect();
     };
   }, []);
 
@@ -197,19 +140,27 @@ export function HowItWorks() {
                   willChange: "transform",
                 }}
               >
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 h-full w-full bg-[#0d110d] bg-no-repeat"
-                  style={{
-                    backgroundImage: shouldLoadSprite
-                      ? useMobileSprite
-                        ? MOBILE_SPRITE_IMAGE
-                        : DESKTOP_SPRITE_IMAGE
-                      : undefined,
-                    backgroundPosition: getSpritePosition(activeFrameNum),
-                    backgroundSize: `${SPRITE_COLUMNS * 100}% ${SPRITE_ROWS * 100}%`,
-                  }}
-                />
+                <picture>
+                  <source
+                    media="(max-width: 640px)"
+                    srcSet="/workflow-frames-optimized/mobile-sprite-720.webp 1x, /workflow-frames-optimized/mobile-sprite-1024.webp 2x"
+                    type="image/webp"
+                  />
+                  <img
+                    src="/workflow-frames-optimized/desktop-sprite-1280.webp"
+                    alt=""
+                    decoding="async"
+                    fetchPriority="high"
+                    className="absolute left-0 top-0 max-w-none select-none"
+                    draggable={false}
+                    style={{
+                      width: `${SPRITE_COLUMNS * 100}%`,
+                      height: `${SPRITE_ROWS * 100}%`,
+                      transform: getSpriteTransform(activeFrameNum),
+                      willChange: "transform",
+                    }}
+                  />
+                </picture>
               </div>
               <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/[0.06]" />
             </div>

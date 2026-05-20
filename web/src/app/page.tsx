@@ -1,3 +1,4 @@
+import { preload } from "react-dom";
 import { Navbar } from "@/components/landing/Navbar";
 import { Hero } from "@/components/landing/Hero";
 import { HowItWorks } from "@/components/landing/HowItWorks";
@@ -7,6 +8,21 @@ import { LazyPlans } from "@/components/pricing/LazyPlans";
 import { Footer } from "@/components/landing/Footer";
 
 export default function Home() {
+  preload("/workflow-frames-optimized/mobile-sprite-720.webp", {
+    as: "image",
+    fetchPriority: "high",
+    imageSrcSet:
+      "/workflow-frames-optimized/mobile-sprite-720.webp 1x, /workflow-frames-optimized/mobile-sprite-1024.webp 2x",
+    media: "(max-width: 640px)",
+    type: "image/webp",
+  });
+  preload("/workflow-frames-optimized/desktop-sprite-1280.webp", {
+    as: "image",
+    fetchPriority: "high",
+    media: "(min-width: 641px)",
+    type: "image/webp",
+  });
+
   return (
     <div className="landing-page min-h-screen bg-[#161C16] text-white antialiased">
       <Navbar />
