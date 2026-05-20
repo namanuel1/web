@@ -19,10 +19,11 @@ const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
 const SPRITE_COLUMNS = 5;
 const SPRITE_ROWS = 7;
 const PHONE_QUERY = "(max-width: 640px)";
+const MOBILE_VIDEO_SRC = "/workflow-frames-optimized/mobile-workflow-scrub.mp4";
+const MOBILE_VIDEO_POSTER = "/workflow-frames-optimized/frame_001-960.webp";
 const FRAME_TO_SPRITE_INDEX = new Map(
   UNIQUE_FRAMES.map((frameNum, index) => [frameNum, index]),
 );
-const preloadedMobileFrames = new Set<number>();
 
 function getSpriteTransform(frameNum: number) {
   const spriteIndex = FRAME_TO_SPRITE_INDEX.get(frameNum) ?? 0;
@@ -34,16 +35,17 @@ function getSpriteTransform(frameNum: number) {
   return `translate3d(-${x}%, -${y}%, 0)`;
 }
 
-const mobileFrameSrc = (frameNum: number) =>
-  `/workflow-frames-optimized/frame_${String(frameNum).padStart(3, "0")}-960.webp`;
+function addMediaQueryChangeListener(
+  query: MediaQueryList,
+  callback: () => void,
+) {
+  if (typeof query.addEventListener === "function") {
+    query.addEventListener("change", callback);
+    return () => query.removeEventListener("change", callback);
+  }
 
-function preloadMobileFrame(frameNum: number) {
-  if (typeof window === "undefined" || preloadedMobileFrames.has(frameNum)) return;
-
-  preloadedMobileFrames.add(frameNum);
-  const image = new window.Image();
-  image.decoding = "async";
-  image.src = mobileFrameSrc(frameNum);
+  query.addListener(callback);
+  return () => query.removeListener(callback);
 }
 
 const steps = [
@@ -99,8 +101,7 @@ function getStepConnectorClass(isActive: boolean) {
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLDivElement>(null);
-  const mobileFrameRef = useRef<HTMLImageElement>(null);
-  const mobilePendingFrameRef = useRef<HTMLImageElement>(null);
+  const mobileVideoRef = useRef<HTMLVideoElement>(null);
   const desktopSpriteRef = useRef<HTMLImageElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const stepCircleRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -113,22 +114,16 @@ export function HowItWorks() {
     let currentFrameIdx = -1;
     let currentProgress = -1;
     let currentStep = -1;
-    let displayedMobileFrameNum = FRAME_INDICES[0];
-    let pendingMobileFrameNum: number | null = null;
-    let pendingToken = 0;
 
     const phoneQuery = window.matchMedia(PHONE_QUERY);
     const handlePhoneQueryChange = () => {
       isPhoneViewport = phoneQuery.matches;
-      pendingMobileFrameNum = null;
-      pendingToken += 1;
     };
 
-    phoneQuery.addEventListener("change", handlePhoneQueryChange);
-
-    if (mobileFrameRef.current) {
-      mobileFrameRef.current.src = mobileFrameSrc(displayedMobileFrameNum);
-    }
+    const removePhoneQueryListener = addMediaQueryChangeListener(
+      phoneQuery,
+      handlePhoneQueryChange,
+    );
 
     const updateSteps = (activeStep: number) => {
       for (let i = 0; i < steps.length; i += 1) {
@@ -142,26 +137,18 @@ export function HowItWorks() {
       }
     };
 
-    const showMobileFrame = (frameNum: number) => {
-      if (frameNum === displayedMobileFrameNum || frameNum === pendingMobileFrameNum) return;
+    const scrubMobileVideo = (frameIdx: number) => {
+      const video = mobileVideoRef.current;
+      if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
 
-      const pendingImage = mobilePendingFrameRef.current;
-      const currentImage = mobileFrameRef.current;
-      if (!pendingImage || !currentImage) return;
+      const targetTime = Math.min(
+        video.duration - 0.02,
+        ((frameIdx + 0.5) / TOTAL) * video.duration,
+      );
 
-      pendingMobileFrameNum = frameNum;
-      pendingToken += 1;
-      const token = pendingToken;
-      const nextSrc = mobileFrameSrc(frameNum);
-
-      pendingImage.onload = () => {
-        if (token !== pendingToken || pendingMobileFrameNum !== frameNum) return;
-
-        currentImage.src = nextSrc;
-        displayedMobileFrameNum = frameNum;
-        pendingMobileFrameNum = null;
-      };
-      pendingImage.src = nextSrc;
+      if (Math.abs(video.currentTime - targetTime) > 0.025) {
+        video.currentTime = targetTime;
+      }
     };
 
     const tick = () => {
@@ -204,11 +191,7 @@ export function HowItWorks() {
             }
 
             if (isPhoneViewport) {
-              showMobileFrame(frameNum);
-
-              for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + 8); i += 1) {
-                preloadMobileFrame(FRAME_INDICES[i]);
-              }
+              scrubMobileVideo(frameIdx);
             }
           }
         }
@@ -222,33 +205,7 @@ export function HowItWorks() {
 
     return () => {
       running = false;
-      phoneQuery.removeEventListener("change", handlePhoneQueryChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let cursor = 0;
-    let timeoutId: number | undefined;
-
-    const loadBatch = () => {
-      if (cancelled) return;
-
-      for (let count = 0; count < 5 && cursor < UNIQUE_FRAMES.length; count += 1) {
-        preloadMobileFrame(UNIQUE_FRAMES[cursor]);
-        cursor += 1;
-      }
-
-      if (cursor < UNIQUE_FRAMES.length) {
-        timeoutId = window.setTimeout(loadBatch, 120);
-      }
-    };
-
-    timeoutId = window.setTimeout(loadBatch, 250);
-
-    return () => {
-      cancelled = true;
-      if (timeoutId) window.clearTimeout(timeoutId);
+      removePhoneQueryListener();
     };
   }, []);
 
@@ -285,25 +242,16 @@ export function HowItWorks() {
                   willChange: "transform",
                 }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  ref={mobileFrameRef}
-                  src={mobileFrameSrc(FRAME_INDICES[0])}
-                  alt=""
-                  decoding="async"
-                  fetchPriority="high"
+                <video
+                  ref={mobileVideoRef}
+                  muted
+                  playsInline
+                  preload="auto"
+                  poster={MOBILE_VIDEO_POSTER}
                   className="absolute inset-0 h-full w-full object-cover sm:hidden"
-                  draggable={false}
-                />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  ref={mobilePendingFrameRef}
-                  src={mobileFrameSrc(FRAME_INDICES[0])}
-                  alt=""
-                  decoding="async"
-                  className="absolute inset-0 h-full w-full object-cover opacity-0 sm:hidden"
-                  draggable={false}
-                />
+                >
+                  <source src={MOBILE_VIDEO_SRC} type="video/mp4" />
+                </video>
 
                 <picture>
                   <source
@@ -311,7 +259,6 @@ export function HowItWorks() {
                     srcSet="/workflow-frames-optimized/desktop-sprite-1280.webp"
                     type="image/webp"
                   />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     ref={desktopSpriteRef}
                     src="/workflow-frames-optimized/desktop-sprite-1280.webp"

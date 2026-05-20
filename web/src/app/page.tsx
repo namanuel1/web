@@ -7,21 +7,13 @@ import { UseCases } from "@/components/landing/UseCases";
 import { LazyPlans } from "@/components/pricing/LazyPlans";
 import { Footer } from "@/components/landing/Footer";
 
-const MOBILE_DEMO_PRELOAD_FRAMES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-
-const mobileDemoFrameSrc = (frameNum: number) =>
-  `/workflow-frames-optimized/frame_${String(frameNum).padStart(3, "0")}-960.webp`;
-
 export default function Home() {
-  for (const frameNum of MOBILE_DEMO_PRELOAD_FRAMES) {
-    preload(mobileDemoFrameSrc(frameNum), {
-      as: "image",
-      fetchPriority: "high",
-      media: "(max-width: 640px)",
-      type: "image/webp",
-    });
-  }
-
+  preload("/workflow-frames-optimized/mobile-workflow-scrub.mp4", {
+    as: "video",
+    fetchPriority: "high",
+    media: "(max-width: 640px)",
+    type: "video/mp4",
+  });
   preload("/workflow-frames-optimized/desktop-sprite-1280.webp", {
     as: "image",
     fetchPriority: "high",
