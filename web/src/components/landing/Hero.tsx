@@ -21,7 +21,12 @@ export function Hero() {
     const phraseNode = phraseRef.current;
     if (!staticNode || !phraseNode) return;
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const isPhoneViewport = window.matchMedia("(max-width: 640px)").matches;
+
+    if (prefersReducedMotion || isPhoneViewport) {
       staticNode.textContent = staticText;
       phraseNode.textContent = rotatingPhrases[0];
       return;
@@ -86,10 +91,10 @@ export function Hero() {
       {/* ── Backgrounds ── */}
       <div className="pointer-events-none absolute inset-0 -z-10">
         <div className="absolute inset-x-0 top-0 h-[700px] bg-gradient-to-b from-[#1a231a] via-[#161C16] to-transparent" />
-        <div className="absolute -top-40 right-[8%] h-[500px] w-[500px] rounded-full bg-[#E1CA96] opacity-[0.035] blur-[200px] animate-[pulse_12s_ease-in-out_infinite]" />
-        <div className="absolute top-[40%] -left-[5%] h-[400px] w-[400px] rounded-full bg-[#E1CA96] opacity-[0.025] blur-[180px] animate-[pulse_14s_ease-in-out_infinite]" />
+        <div className="absolute -top-40 right-[8%] hidden h-[500px] w-[500px] rounded-full bg-[#E1CA96] opacity-[0.035] blur-[200px] animate-[pulse_12s_ease-in-out_infinite] sm:block" />
+        <div className="absolute top-[40%] -left-[5%] hidden h-[400px] w-[400px] rounded-full bg-[#E1CA96] opacity-[0.025] blur-[180px] animate-[pulse_14s_ease-in-out_infinite] sm:block" />
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 hidden sm:block"
           style={{
             backgroundImage:
               "linear-gradient(rgba(225,202,150,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(225,202,150,0.025) 1px, transparent 1px)",
@@ -107,10 +112,18 @@ export function Hero() {
             {/* Heading — no fixed height, generous min-height so layout doesn't jump */}
             <div className="min-h-[120px] md:min-h-[160px] flex items-center justify-center">
               <h1 className="text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.01em] text-white sm:text-[2.75rem] md:text-[3.5rem]">
-                <span ref={staticRef} className="block" />
-                <span className="block text-[#E1CA96]">
-                  <span ref={phraseRef} />
-                  <span className="ml-0.5 inline-block h-[0.8em] w-[2.5px] translate-y-[0.06em] rounded-full bg-[#E1CA96] align-middle animate-[blink_0.8s_ease-in-out_infinite]" />
+                <span className="sm:hidden">
+                  <span className="block">{staticText}</span>
+                  <span className="block text-[#E1CA96]">
+                    {rotatingPhrases[0]}
+                  </span>
+                </span>
+                <span className="hidden sm:block">
+                  <span ref={staticRef} className="block" />
+                  <span className="block text-[#E1CA96]">
+                    <span ref={phraseRef} />
+                    <span className="ml-0.5 inline-block h-[0.8em] w-[2.5px] translate-y-[0.06em] rounded-full bg-[#E1CA96] align-middle animate-[blink_0.8s_ease-in-out_infinite]" />
+                  </span>
                 </span>
               </h1>
             </div>

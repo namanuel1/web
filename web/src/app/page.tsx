@@ -8,12 +8,6 @@ import { LazyPlans } from "@/components/pricing/LazyPlans";
 import { Footer } from "@/components/landing/Footer";
 
 export default function Home() {
-  preload("/workflow-frames-optimized/mobile-workflow-scrub.mp4", {
-    as: "video",
-    fetchPriority: "high",
-    media: "(max-width: 640px)",
-    type: "video/mp4",
-  });
   preload("/workflow-frames-optimized/desktop-sprite-1280.webp", {
     as: "image",
     fetchPriority: "high",
