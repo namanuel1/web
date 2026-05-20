@@ -100,6 +100,93 @@ html:has(.canvas) body {
   51%, 100% { opacity: 0; }
 }
 
+@media (max-width: 639px) {
+  .mobile-hero-typewriter {
+    position: relative;
+    display: inline-block;
+    overflow: hidden;
+  }
+
+  .mobile-hero-typewriter::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--black);
+    transform: translate3d(0, 0, 0);
+    animation: mobile-hero-type-reveal 1.05s steps(31, end) 120ms forwards;
+    will-change: transform;
+  }
+
+  .mobile-hero-rotator {
+    position: relative;
+    display: inline-grid;
+    min-width: 3.75em;
+    vertical-align: baseline;
+  }
+
+  .mobile-hero-rotator-word {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transform: translate3d(0, .35em, 0);
+    animation: mobile-hero-word-rotate 6s cubic-bezier(.22, 1, .36, 1) infinite;
+    will-change: opacity, transform;
+  }
+
+  .mobile-hero-rotator-word:first-child {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  .mobile-hero-rotator-word:nth-child(1) {
+    animation-delay: 1.25s;
+  }
+
+  .mobile-hero-rotator-word:nth-child(2) {
+    animation-delay: 3.25s;
+  }
+
+  .mobile-hero-rotator-word:nth-child(3) {
+    animation-delay: 5.25s;
+  }
+}
+
+@keyframes mobile-hero-type-reveal {
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes mobile-hero-word-rotate {
+  0%, 28% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  36%, 100% {
+    opacity: 0;
+    transform: translate3d(0, -.35em, 0);
+  }
+}
+
+@media (max-width: 639px) and (prefers-reduced-motion: reduce) {
+  .mobile-hero-typewriter::after {
+    content: none;
+    animation: none;
+  }
+
+  .mobile-hero-rotator-word {
+    animation: none;
+    opacity: 0;
+    transform: none;
+    will-change: auto;
+  }
+
+  .mobile-hero-rotator-word:first-child {
+    opacity: 1;
+  }
+}
+
 ::selection {
   background-color: rgba(225, 202, 150, .25);
   color: var(--accent);

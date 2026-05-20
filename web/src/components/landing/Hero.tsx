@@ -17,16 +17,18 @@ export function Hero() {
   const phraseRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const staticNode = staticRef.current;
-    const phraseNode = phraseRef.current;
-    if (!staticNode || !phraseNode) return;
-
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     const isPhoneViewport = window.matchMedia("(max-width: 640px)").matches;
 
-    if (prefersReducedMotion || isPhoneViewport) {
+    if (isPhoneViewport) return;
+
+    const staticNode = staticRef.current;
+    const phraseNode = phraseRef.current;
+    if (!staticNode || !phraseNode) return;
+
+    if (prefersReducedMotion) {
       staticNode.textContent = staticText;
       phraseNode.textContent = rotatingPhrases[0];
       return;
@@ -90,7 +92,7 @@ export function Hero() {
     <section className="relative isolate overflow-hidden">
       {/* ── Backgrounds ── */}
       <div className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-x-0 top-0 h-[700px] bg-gradient-to-b from-[#1a231a] via-[#161C16] to-transparent" />
+        <div className="absolute inset-x-0 top-0 hidden h-[700px] bg-gradient-to-b from-[#1a231a] via-[#161C16] to-transparent sm:block" />
         <div className="absolute -top-40 right-[8%] hidden h-[500px] w-[500px] rounded-full bg-[#E1CA96] opacity-[0.035] blur-[200px] animate-[pulse_12s_ease-in-out_infinite] sm:block" />
         <div className="absolute top-[40%] -left-[5%] hidden h-[400px] w-[400px] rounded-full bg-[#E1CA96] opacity-[0.025] blur-[180px] animate-[pulse_14s_ease-in-out_infinite] sm:block" />
         <div
@@ -112,10 +114,20 @@ export function Hero() {
             {/* Heading — no fixed height, generous min-height so layout doesn't jump */}
             <div className="min-h-[120px] md:min-h-[160px] flex items-center justify-center">
               <h1 className="text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.01em] text-white sm:text-[2.75rem] md:text-[3.5rem]">
-                <span className="sm:hidden">
+                <span className="sr-only sm:hidden">
+                  {staticText}
+                  {rotatingPhrases[0]}
+                </span>
+                <span className="mobile-hero-typewriter sm:hidden" aria-hidden="true">
                   <span className="block">{staticText}</span>
                   <span className="block text-[#E1CA96]">
-                    {rotatingPhrases[0]}
+                    <span className="mobile-hero-rotator">
+                      {rotatingPhrases.map((phrase) => (
+                        <span key={phrase} className="mobile-hero-rotator-word">
+                          {phrase}
+                        </span>
+                      ))}
+                    </span>
                   </span>
                 </span>
                 <span className="hidden sm:block">
