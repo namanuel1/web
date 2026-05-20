@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useSyncExternalStore } from "react";
 
 const FRAME_INDICES = [
   1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
@@ -18,9 +18,13 @@ const TOTAL = FRAME_INDICES.length;
 const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
 const SPRITE_COLUMNS = 5;
 const SPRITE_ROWS = 7;
+const PHONE_QUERY = "(max-width: 640px)";
+const TRANSPARENT_PIXEL =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FRAME_TO_SPRITE_INDEX = new Map(
   UNIQUE_FRAMES.map((frameNum, index) => [frameNum, index]),
 );
+const preloadedMobileFrames = new Set<number>();
 
 function getSpriteTransform(frameNum: number) {
   const spriteIndex = FRAME_TO_SPRITE_INDEX.get(frameNum) ?? 0;
@@ -32,6 +36,34 @@ function getSpriteTransform(frameNum: number) {
   return `translate3d(-${x}%, -${y}%, 0)`;
 }
 
+const mobileFrameSrc = (frameNum: number) =>
+  `/workflow-frames-optimized/frame_${String(frameNum).padStart(3, "0")}-960.webp`;
+
+function preloadMobileFrame(frameNum: number) {
+  if (typeof window === "undefined" || preloadedMobileFrames.has(frameNum)) return;
+
+  preloadedMobileFrames.add(frameNum);
+  const image = new window.Image();
+  image.decoding = "async";
+  image.src = mobileFrameSrc(frameNum);
+}
+
+function subscribeToPhoneViewport(callback: () => void) {
+  if (typeof window === "undefined") return () => undefined;
+
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
+function getPhoneViewportSnapshot() {
+  return typeof window !== "undefined" && window.matchMedia(PHONE_QUERY).matches;
+}
+
+function getServerPhoneViewportSnapshot() {
+  return false;
+}
+
 const steps = [
   { label: "Start with an empty canvas", start: 0, end: 0.14 },
   { label: "Describe what you want", start: 0.14, end: 0.41 },
@@ -41,17 +73,25 @@ const steps = [
 
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
+  const isPhoneViewport = useSyncExternalStore(
+    subscribeToPhoneViewport,
+    getPhoneViewportSnapshot,
+    getServerPhoneViewportSnapshot,
+  );
   const [{ frameIdx, progress }, setAnimationState] = useState({
     frameIdx: 0,
     progress: 0,
   });
   const activeFrameNum = FRAME_INDICES[frameIdx];
+  const [displayedMobileFrameNum, setDisplayedMobileFrameNum] = useState(activeFrameNum);
+  const pendingMobileFrameNum =
+    isPhoneViewport && activeFrameNum !== displayedMobileFrameNum ? activeFrameNum : null;
 
   useEffect(() => {
-    let running = true;
+    let rafId = 0;
 
-    const tick = () => {
-      if (!running) return;
+    const update = () => {
+      rafId = 0;
 
       const section = sectionRef.current;
       if (section) {
@@ -74,15 +114,59 @@ export function HowItWorks() {
           });
         }
       }
-
-      requestAnimationFrame(tick);
     };
 
-    requestAnimationFrame(tick);
+    const scheduleUpdate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(update);
+    };
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+
     return () => {
-      running = false;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPhoneViewport) return;
+
+    for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + 8); i += 1) {
+      preloadMobileFrame(FRAME_INDICES[i]);
+    }
+  }, [activeFrameNum, frameIdx, isPhoneViewport]);
+
+  useEffect(() => {
+    if (!isPhoneViewport) return;
+
+    let cancelled = false;
+    let cursor = 0;
+    let timeoutId: number | undefined;
+
+    const loadBatch = () => {
+      if (cancelled) return;
+
+      for (let count = 0; count < 5 && cursor < UNIQUE_FRAMES.length; count += 1) {
+        preloadMobileFrame(UNIQUE_FRAMES[cursor]);
+        cursor += 1;
+      }
+
+      if (cursor < UNIQUE_FRAMES.length) {
+        timeoutId = window.setTimeout(loadBatch, 120);
+      }
+    };
+
+    timeoutId = window.setTimeout(loadBatch, 250);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId) window.clearTimeout(timeoutId);
+    };
+  }, [isPhoneViewport]);
 
   const currentStep = steps.findIndex(
     (s) => progress >= s.start && progress < s.end
@@ -142,12 +226,45 @@ export function HowItWorks() {
               >
                 <picture>
                   <source
-                    media="(max-width: 640px)"
-                    srcSet="/workflow-frames-optimized/mobile-sprite-720.webp 1x, /workflow-frames-optimized/mobile-sprite-1024.webp 2x"
+                    media={PHONE_QUERY}
+                    srcSet={mobileFrameSrc(displayedMobileFrameNum)}
                     type="image/webp"
                   />
                   <img
-                    src="/workflow-frames-optimized/desktop-sprite-1280.webp"
+                    src={TRANSPARENT_PIXEL}
+                    alt=""
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-cover"
+                    draggable={false}
+                  />
+                </picture>
+
+                {pendingMobileFrameNum !== null && (
+                  <picture key={pendingMobileFrameNum}>
+                    <source
+                      media={PHONE_QUERY}
+                      srcSet={mobileFrameSrc(pendingMobileFrameNum)}
+                      type="image/webp"
+                    />
+                    <img
+                      src={TRANSPARENT_PIXEL}
+                      alt=""
+                      decoding="async"
+                      onLoad={() => setDisplayedMobileFrameNum(pendingMobileFrameNum)}
+                      className="absolute inset-0 h-full w-full object-cover opacity-0"
+                      draggable={false}
+                    />
+                  </picture>
+                )}
+
+                <picture>
+                  <source
+                    media="(min-width: 641px)"
+                    srcSet="/workflow-frames-optimized/desktop-sprite-1280.webp"
+                    type="image/webp"
+                  />
+                  <img
+                    src={TRANSPARENT_PIXEL}
                     alt=""
                     decoding="async"
                     fetchPriority="high"

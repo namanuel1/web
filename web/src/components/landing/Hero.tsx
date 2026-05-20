@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { trackEvent } from "@/lib/analytics/client";
@@ -13,54 +13,73 @@ const rotatingPhrases = [
 ];
 
 export function Hero() {
-  const [displayedStatic, setDisplayedStatic] = useState("");
-  const [displayedPhrase, setDisplayedPhrase] = useState("");
-  const [phraseIndex, setPhraseIndex] = useState(0);
-  const [isTyping, setIsTyping] = useState(true);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const staticComplete = displayedStatic.length >= staticText.length;
+  const staticRef = useRef<HTMLSpanElement>(null);
+  const phraseRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    let timeout: NodeJS.Timeout;
+    const staticNode = staticRef.current;
+    const phraseNode = phraseRef.current;
+    if (!staticNode || !phraseNode) return;
 
-    if (!staticComplete) {
-      if (displayedStatic.length < staticText.length) {
-        timeout = setTimeout(() => {
-          setDisplayedStatic(staticText.slice(0, displayedStatic.length + 1));
-        }, 50);
-      }
-      return () => clearTimeout(timeout);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      staticNode.textContent = staticText;
+      phraseNode.textContent = rotatingPhrases[0];
+      return;
     }
 
-    const currentPhrase = rotatingPhrases[phraseIndex];
+    let timeoutId: number | undefined;
+    let staticLength = 0;
+    let phraseLength = 0;
+    let phraseIndex = 0;
+    let deleting = false;
+    let staticComplete = false;
 
-    if (isTyping && !isDeleting) {
-      if (displayedPhrase.length < currentPhrase.length) {
-        timeout = setTimeout(() => {
-          setDisplayedPhrase(currentPhrase.slice(0, displayedPhrase.length + 1));
-        }, 50);
-      } else {
-        timeout = setTimeout(() => {
-          setIsTyping(false);
-          setIsDeleting(true);
-        }, 2000);
-      }
-    } else if (isDeleting) {
-      if (displayedPhrase.length > 0) {
-        timeout = setTimeout(() => {
-          setDisplayedPhrase(displayedPhrase.slice(0, -1));
-        }, 30);
-      } else {
-        timeout = setTimeout(() => {
-          setIsDeleting(false);
-          setIsTyping(true);
-          setPhraseIndex((prev) => (prev + 1) % rotatingPhrases.length);
-        }, 0);
-      }
-    }
+    const tick = () => {
+      if (!staticComplete) {
+        staticLength += 1;
+        staticNode.textContent = staticText.slice(0, staticLength);
 
-    return () => clearTimeout(timeout);
-  }, [displayedStatic, displayedPhrase, phraseIndex, isTyping, isDeleting, staticComplete]);
+        if (staticLength >= staticText.length) {
+          staticComplete = true;
+        }
+
+        timeoutId = window.setTimeout(tick, 50);
+        return;
+      }
+
+      const phrase = rotatingPhrases[phraseIndex];
+
+      if (!deleting) {
+        phraseLength += 1;
+        phraseNode.textContent = phrase.slice(0, phraseLength);
+
+        if (phraseLength >= phrase.length) {
+          deleting = true;
+          timeoutId = window.setTimeout(tick, 2000);
+          return;
+        }
+
+        timeoutId = window.setTimeout(tick, 50);
+        return;
+      }
+
+      phraseLength -= 1;
+      phraseNode.textContent = phrase.slice(0, phraseLength);
+
+      if (phraseLength <= 0) {
+        deleting = false;
+        phraseIndex = (phraseIndex + 1) % rotatingPhrases.length;
+      }
+
+      timeoutId = window.setTimeout(tick, deleting ? 30 : 0);
+    };
+
+    tick();
+
+    return () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+    };
+  }, []);
 
   return (
     <section className="relative isolate overflow-hidden">
@@ -88,9 +107,9 @@ export function Hero() {
             {/* Heading — no fixed height, generous min-height so layout doesn't jump */}
             <div className="min-h-[120px] md:min-h-[160px] flex items-center justify-center">
               <h1 className="text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.01em] text-white sm:text-[2.75rem] md:text-[3.5rem]">
-                <span className="block">{displayedStatic}</span>
+                <span ref={staticRef} className="block" />
                 <span className="block text-[#E1CA96]">
-                  {displayedPhrase}
+                  <span ref={phraseRef} />
                   <span className="ml-0.5 inline-block h-[0.8em] w-[2.5px] translate-y-[0.06em] rounded-full bg-[#E1CA96] align-middle animate-[blink_0.8s_ease-in-out_infinite]" />
                 </span>
               </h1>
