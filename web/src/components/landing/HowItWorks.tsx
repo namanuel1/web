@@ -19,6 +19,7 @@ const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
 const SPRITE_COLUMNS = 5;
 const SPRITE_ROWS = 7;
 const PHONE_QUERY = "(max-width: 640px)";
+const MOBILE_SPRITE_SRC = "/workflow-frames-optimized/mobile-sprite-720.webp";
 const TRANSPARENT_PIXEL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const FRAME_TO_SPRITE_INDEX = new Map(
@@ -87,7 +88,7 @@ function getStepConnectorClass(isActive: boolean) {
 
 function MobileWorkflowPreview() {
   return (
-    <section className="relative overflow-hidden py-20 sm:hidden">
+    <section className="mobile-workflow-scroll relative min-h-[180vh] py-20 sm:hidden">
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#161C16] via-[#191f19] to-[#161C16]" />
 
       <div className="relative mx-auto max-w-[440px] px-6">
@@ -100,59 +101,25 @@ function MobileWorkflowPreview() {
           </h2>
         </div>
 
-        <div className="mobile-scroll-reveal overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-xl shadow-black/30">
-          <div className="aspect-[16/10] p-3">
-            <div className="flex h-full flex-col overflow-hidden rounded-lg border border-white/[0.06] bg-[#111811]">
-              <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
-                <div className="flex gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-white/20" />
-                  <span className="h-2 w-2 rounded-full bg-white/15" />
-                  <span className="h-2 w-2 rounded-full bg-white/10" />
-                </div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#E1CA96]/60">
-                  Live preview
-                </span>
-              </div>
-
-              <div className="flex flex-1 flex-col p-3">
-                <div className="rounded-lg border border-[#E1CA96]/[0.08] bg-[#171f17] p-3">
-                  <p className="text-[12px] leading-[1.3] text-white/65">
-                    Build a revenue tracker with live metrics and a weekly trend chart.
-                  </p>
-                </div>
-
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <div className="rounded-lg border border-white/[0.05] bg-white/[0.03] p-3">
-                    <p className="text-[10px] uppercase tracking-[0.14em] text-white/25">
-                      Revenue
-                    </p>
-                    <p className="mt-1 text-[18px] font-semibold text-white/90">
-                      $84.2k
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-white/[0.05] bg-white/[0.03] p-3">
-                    <p className="text-[10px] uppercase tracking-[0.14em] text-white/25">
-                      Growth
-                    </p>
-                    <p className="mt-1 text-[18px] font-semibold text-[#E1CA96]">
-                      +18%
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3 flex flex-1 items-end gap-1.5 rounded-lg border border-white/[0.05] bg-white/[0.025] px-3 pb-3">
-                  {[38, 54, 45, 68, 61, 82, 74].map((height, index) => (
-                    <span
-                      key={index}
-                      className="flex-1 rounded-t bg-[#E1CA96]/70"
-                      style={{ height: `${height}%` }}
-                    />
-                  ))}
-                </div>
-              </div>
+        <div className="mobile-workflow-pin sticky top-[76px] z-10">
+          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-xl shadow-black/30">
+            <div className="mobile-workflow-viewport relative aspect-video overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element -- This is a transformed sprite sheet, not a responsive content image. */}
+              <img
+                src={MOBILE_SPRITE_SRC}
+                alt=""
+                width={3600}
+                height={2835}
+                decoding="async"
+                fetchPriority="high"
+                className="mobile-workflow-sprite absolute left-0 top-0 select-none"
+                draggable={false}
+              />
+            </div>
+            <div className="h-[2px] w-full overflow-hidden bg-white/[0.06]">
+              <div className="mobile-workflow-progress h-full w-full origin-left bg-[#E1CA96]/60" />
             </div>
           </div>
-          <div className="h-[2px] w-full bg-[#E1CA96]/50" />
         </div>
 
         <div className="mt-7 grid gap-3">
