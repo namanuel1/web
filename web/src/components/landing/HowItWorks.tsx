@@ -91,7 +91,7 @@ function MobileWorkflowPreview() {
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#161C16] via-[#191f19] to-[#161C16]" />
 
       <div className="relative mx-auto max-w-[440px] px-6">
-        <div className="mb-8 text-center">
+        <div className="mobile-scroll-reveal mb-8 text-center">
           <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
             How it works
           </p>
@@ -100,7 +100,7 @@ function MobileWorkflowPreview() {
           </h2>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-xl shadow-black/30">
+        <div className="mobile-scroll-reveal overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-xl shadow-black/30">
           <div className="aspect-[16/10] p-3">
             <div className="flex h-full flex-col overflow-hidden rounded-lg border border-white/[0.06] bg-[#111811]">
               <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
@@ -159,7 +159,7 @@ function MobileWorkflowPreview() {
           {steps.map((step, index) => (
             <div
               key={step.label}
-              className="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-white/[0.025] px-4 py-3"
+              className="mobile-scroll-reveal flex items-center gap-3 rounded-lg border border-white/[0.06] bg-white/[0.025] px-4 py-3"
             >
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E1CA96]/15 text-[12px] font-semibold text-[#E1CA96] ring-1 ring-[#E1CA96]/20">
                 {index + 1}
