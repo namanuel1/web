@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, type RefObject } from "react";
 
 const FRAME_INDICES = [
   1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
@@ -86,56 +86,113 @@ function getStepConnectorClass(isActive: boolean) {
   }`;
 }
 
-function MobileWorkflowPreview() {
+function getMobileStepRowClass(isActive: boolean) {
+  return `flex items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors duration-300 ${
+    isActive
+      ? "border-[#E1CA96]/20 bg-[#E1CA96]/[0.06]"
+      : "border-white/[0.06] bg-white/[0.025]"
+  }`;
+}
+
+function getMobileStepCircleClass(isComplete: boolean) {
+  return `flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold transition-all duration-300 ${
+    isComplete
+      ? "bg-[#E1CA96]/15 text-[#E1CA96] ring-1 ring-[#E1CA96]/20"
+      : "bg-white/[0.04] text-white/25 ring-1 ring-white/[0.06]"
+  }`;
+}
+
+function getMobileStepLabelClass(isActive: boolean) {
+  return `text-[14px] font-medium transition-colors duration-300 ${
+    isActive ? "text-white/85" : "text-white/35"
+  }`;
+}
+
+interface MobileWorkflowPreviewProps {
+  sectionRef: RefObject<HTMLDivElement | null>;
+  spriteRef: RefObject<HTMLImageElement | null>;
+  progressRef: RefObject<HTMLDivElement | null>;
+  stepRowRefs: RefObject<Array<HTMLDivElement | null>>;
+  stepCircleRefs: RefObject<Array<HTMLDivElement | null>>;
+  stepLabelRefs: RefObject<Array<HTMLParagraphElement | null>>;
+}
+
+function MobileWorkflowPreview({
+  sectionRef,
+  spriteRef,
+  progressRef,
+  stepRowRefs,
+  stepCircleRefs,
+  stepLabelRefs,
+}: MobileWorkflowPreviewProps) {
   return (
-    <section className="mobile-workflow-scroll relative min-h-[180vh] py-20 sm:hidden">
+    <section ref={sectionRef} className="relative h-[400vh] sm:hidden">
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#161C16] via-[#191f19] to-[#161C16]" />
 
-      <div className="relative mx-auto max-w-[440px] px-6">
-        <div className="mobile-scroll-reveal mb-8 text-center">
-          <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
-            How it works
-          </p>
-          <h2 className="text-[2rem] font-semibold tracking-[-0.01em] text-white">
-            From idea to widget in seconds
-          </h2>
-        </div>
+      <div className="sticky top-0 z-10 flex h-screen flex-col justify-center px-6 py-16">
+        <div className="relative mx-auto w-full max-w-[440px]">
+          <div className="mb-5 text-center">
+            <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.2em] text-[#E1CA96]/60">
+              How it works
+            </p>
+            <h2 className="text-[1.85rem] font-semibold tracking-[-0.01em] text-white">
+              From idea to widget in seconds
+            </h2>
+          </div>
 
-        <div className="mobile-workflow-pin sticky top-[76px] z-10">
           <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-xl shadow-black/30">
             <div className="mobile-workflow-viewport relative aspect-video overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element -- This is a transformed sprite sheet, not a responsive content image. */}
               <img
+                ref={spriteRef}
                 src={MOBILE_SPRITE_SRC}
                 alt=""
                 width={3600}
                 height={2835}
                 decoding="async"
                 fetchPriority="high"
+                loading="eager"
                 className="mobile-workflow-sprite absolute left-0 top-0 select-none"
                 draggable={false}
+                style={{ transform: getSpriteTransform(FRAME_INDICES[0]) }}
               />
             </div>
             <div className="h-[2px] w-full overflow-hidden bg-white/[0.06]">
-              <div className="mobile-workflow-progress h-full w-full origin-left bg-[#E1CA96]/60" />
+              <div
+                ref={progressRef}
+                className="mobile-workflow-progress h-full w-full origin-left bg-[#E1CA96]/60"
+              />
             </div>
           </div>
-        </div>
 
-        <div className="mt-7 grid gap-3">
-          {steps.map((step, index) => (
-            <div
-              key={step.label}
-              className="mobile-scroll-reveal flex items-center gap-3 rounded-lg border border-white/[0.06] bg-white/[0.025] px-4 py-3"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#E1CA96]/15 text-[12px] font-semibold text-[#E1CA96] ring-1 ring-[#E1CA96]/20">
-                {index + 1}
+          <div className="mt-5 grid gap-2">
+            {steps.map((step, index) => (
+              <div
+                key={step.label}
+                ref={(node) => {
+                  stepRowRefs.current[index] = node;
+                }}
+                className={getMobileStepRowClass(index === 0)}
+              >
+                <div
+                  ref={(node) => {
+                    stepCircleRefs.current[index] = node;
+                  }}
+                  className={getMobileStepCircleClass(index === 0)}
+                >
+                  {index + 1}
+                </div>
+                <p
+                  ref={(node) => {
+                    stepLabelRefs.current[index] = node;
+                  }}
+                  className={getMobileStepLabelClass(index === 0)}
+                >
+                  {step.label}
+                </p>
               </div>
-              <p className="text-[14px] font-medium text-white/75">
-                {step.label}
-              </p>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </section>
@@ -150,15 +207,23 @@ export function HowItWorks() {
   const stepCircleRefs = useRef<Array<HTMLDivElement | null>>([]);
   const stepLabelRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const stepConnectorRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const mobileSectionRef = useRef<HTMLDivElement>(null);
+  const mobileSpriteRef = useRef<HTMLImageElement>(null);
+  const mobileProgressRef = useRef<HTMLDivElement>(null);
+  const mobileStepRowRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const mobileStepCircleRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const mobileStepLabelRefs = useRef<Array<HTMLParagraphElement | null>>([]);
 
   useEffect(() => {
-    if (window.matchMedia(PHONE_QUERY).matches) return;
-
     let running = true;
     let rafId = 0;
-    let currentFrameIdx = -1;
-    let currentProgress = -1;
-    let currentStep = -1;
+    const phoneQuery = window.matchMedia(PHONE_QUERY);
+    let desktopFrameIdx = -1;
+    let desktopProgress = -1;
+    let desktopStep = -1;
+    let mobileFrameIdx = -1;
+    let mobileProgress = -1;
+    let mobileStep = -1;
 
     const updateSteps = (activeStep: number) => {
       for (let i = 0; i < steps.length; i += 1) {
@@ -172,21 +237,61 @@ export function HowItWorks() {
       }
     };
 
+    const updateMobileSteps = (activeStep: number) => {
+      for (let i = 0; i < steps.length; i += 1) {
+        const row = mobileStepRowRefs.current[i];
+        const circle = mobileStepCircleRefs.current[i];
+        const label = mobileStepLabelRefs.current[i];
+
+        if (row) row.className = getMobileStepRowClass(i === activeStep);
+        if (circle) circle.className = getMobileStepCircleClass(i <= activeStep);
+        if (label) label.className = getMobileStepLabelClass(i === activeStep);
+      }
+    };
+
+    const getSectionProgress = (section: HTMLDivElement) => {
+      const rect = section.getBoundingClientRect();
+      const scrollable = section.offsetHeight - window.innerHeight;
+
+      if (scrollable <= 0) return 0;
+      return Math.max(0, Math.min(1, -rect.top / scrollable));
+    };
+
     const tick = () => {
       if (!running) return;
-      const section = sectionRef.current;
+      const isPhoneViewport = phoneQuery.matches;
+      const section = isPhoneViewport ? mobileSectionRef.current : sectionRef.current;
 
       if (section) {
-        const rect = section.getBoundingClientRect();
-        const scrollable = section.offsetHeight - window.innerHeight;
+        const progress = getSectionProgress(section);
+        const frameIdx = Math.min(TOTAL - 1, Math.floor(progress * TOTAL));
+        const frameNum = FRAME_INDICES[frameIdx];
 
-        if (scrollable > 0) {
-          const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
-          const frameIdx = Math.min(TOTAL - 1, Math.floor(progress * TOTAL));
-          const frameNum = FRAME_INDICES[frameIdx];
+        if (isPhoneViewport) {
+          if (Math.abs(progress - mobileProgress) >= 0.001) {
+            mobileProgress = progress;
 
-          if (Math.abs(progress - currentProgress) >= 0.001) {
-            currentProgress = progress;
+            if (mobileProgressRef.current) {
+              mobileProgressRef.current.style.transform = `scaleX(${progress})`;
+            }
+
+            const activeStep = getActiveStep(progress);
+            if (activeStep !== mobileStep) {
+              mobileStep = activeStep;
+              updateMobileSteps(activeStep);
+            }
+          }
+
+          if (frameIdx !== mobileFrameIdx) {
+            mobileFrameIdx = frameIdx;
+
+            if (mobileSpriteRef.current) {
+              mobileSpriteRef.current.style.transform = getSpriteTransform(frameNum);
+            }
+          }
+        } else {
+          if (Math.abs(progress - desktopProgress) >= 0.001) {
+            desktopProgress = progress;
 
             if (progressRef.current) {
               progressRef.current.style.width = `${progress * 100}%`;
@@ -198,14 +303,14 @@ export function HowItWorks() {
             }
 
             const activeStep = getActiveStep(progress);
-            if (activeStep !== currentStep) {
-              currentStep = activeStep;
+            if (activeStep !== desktopStep) {
+              desktopStep = activeStep;
               updateSteps(activeStep);
             }
           }
 
-          if (frameIdx !== currentFrameIdx) {
-            currentFrameIdx = frameIdx;
+          if (frameIdx !== desktopFrameIdx) {
+            desktopFrameIdx = frameIdx;
 
             if (desktopSpriteRef.current) {
               desktopSpriteRef.current.style.transform = getSpriteTransform(frameNum);
@@ -218,6 +323,7 @@ export function HowItWorks() {
     };
 
     updateSteps(0);
+    updateMobileSteps(0);
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
@@ -228,7 +334,14 @@ export function HowItWorks() {
 
   return (
     <>
-      <MobileWorkflowPreview />
+      <MobileWorkflowPreview
+        sectionRef={mobileSectionRef}
+        spriteRef={mobileSpriteRef}
+        progressRef={mobileProgressRef}
+        stepRowRefs={mobileStepRowRefs}
+        stepCircleRefs={mobileStepCircleRefs}
+        stepLabelRefs={mobileStepLabelRefs}
+      />
 
       <section
         ref={sectionRef}

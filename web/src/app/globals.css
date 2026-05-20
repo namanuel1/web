@@ -150,11 +150,6 @@ html:has(.canvas) body {
     animation-delay: 5.25s;
   }
 
-  .mobile-workflow-scroll {
-    view-timeline-name: --mobile-workflow-scroll;
-    view-timeline-axis: block;
-  }
-
   .mobile-workflow-viewport {
     contain: paint;
     background: #0d110d;
@@ -193,93 +188,6 @@ html:has(.canvas) body {
   }
 }
 
-@keyframes mobile-scroll-reveal {
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes mobile-workflow-progress {
-  to {
-    transform: scaleX(1);
-  }
-}
-
-@keyframes mobile-workflow-scrub {
-  0%, 3.389% { transform: translate3d(0%, 0%, 0); }
-  3.390%, 6.779% { transform: translate3d(-20%, 0%, 0); }
-  6.780%, 10.168% { transform: translate3d(-40%, 0%, 0); }
-  10.169%, 13.558% { transform: translate3d(-60%, 0%, 0); }
-  13.559%, 16.948% { transform: translate3d(-80%, 0%, 0); }
-  16.949%, 20.338% { transform: translate3d(0%, -14.285714%, 0); }
-  20.339%, 23.728% { transform: translate3d(-20%, -14.285714%, 0); }
-  23.729%, 27.118% { transform: translate3d(-40%, -14.285714%, 0); }
-  27.119%, 30.507% { transform: translate3d(-60%, -14.285714%, 0); }
-  30.508%, 33.897% { transform: translate3d(-80%, -14.285714%, 0); }
-  33.898%, 40.677% { transform: translate3d(0%, -28.571429%, 0); }
-  40.678%, 42.372% { transform: translate3d(-20%, -28.571429%, 0); }
-  42.373%, 44.067% { transform: translate3d(-40%, -28.571429%, 0); }
-  44.068%, 45.762% { transform: translate3d(-60%, -28.571429%, 0); }
-  45.763%, 47.457% { transform: translate3d(-80%, -28.571429%, 0); }
-  47.458%, 49.152% { transform: translate3d(0%, -42.857143%, 0); }
-  49.153%, 50.846% { transform: translate3d(-20%, -42.857143%, 0); }
-  50.847%, 52.541% { transform: translate3d(-40%, -42.857143%, 0); }
-  52.542%, 54.236% { transform: translate3d(-60%, -42.857143%, 0); }
-  54.237%, 55.931% { transform: translate3d(-80%, -42.857143%, 0); }
-  55.932%, 57.626% { transform: translate3d(0%, -57.142857%, 0); }
-  57.627%, 59.321% { transform: translate3d(-20%, -57.142857%, 0); }
-  59.322%, 61.016% { transform: translate3d(-40%, -57.142857%, 0); }
-  61.017%, 62.711% { transform: translate3d(-60%, -57.142857%, 0); }
-  62.712%, 64.406% { transform: translate3d(-80%, -57.142857%, 0); }
-  64.407%, 66.101% { transform: translate3d(0%, -71.428571%, 0); }
-  66.102%, 67.796% { transform: translate3d(-20%, -71.428571%, 0); }
-  67.797%, 69.491% { transform: translate3d(-40%, -71.428571%, 0); }
-  69.492%, 71.185% { transform: translate3d(-60%, -71.428571%, 0); }
-  71.186%, 72.880% { transform: translate3d(-80%, -71.428571%, 0); }
-  72.881%, 74.575% { transform: translate3d(0%, -85.714286%, 0); }
-  74.576%, 76.270% { transform: translate3d(-20%, -85.714286%, 0); }
-  76.271%, 77.965% { transform: translate3d(-40%, -85.714286%, 0); }
-  77.966%, 81.355% { transform: translate3d(-60%, -85.714286%, 0); }
-  81.356%, 100% { transform: translate3d(-80%, -85.714286%, 0); }
-}
-
-@supports (animation-timeline: view()) {
-  @media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
-    .mobile-scroll-reveal {
-      opacity: 0;
-      transform: translate3d(0, 18px, 0);
-      animation: mobile-scroll-reveal 1ms linear both;
-      animation-timeline: view();
-      animation-range: entry 10% cover 30%;
-    }
-
-    .mobile-workflow-sprite {
-      animation: mobile-workflow-scrub 1ms linear both;
-      animation-timeline: --mobile-workflow-scroll;
-      animation-range: entry 20% exit 72%;
-    }
-
-    .mobile-workflow-progress {
-      animation: mobile-workflow-progress 1ms linear both;
-      animation-timeline: --mobile-workflow-scroll;
-      animation-range: entry 20% exit 72%;
-    }
-  }
-}
-
-@supports not (animation-timeline: view()) {
-  @media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
-    .mobile-workflow-sprite {
-      animation: mobile-workflow-scrub 6s linear infinite;
-    }
-
-    .mobile-workflow-progress {
-      animation: mobile-workflow-progress 6s linear infinite;
-    }
-  }
-}
-
 @media (max-width: 639px) and (prefers-reduced-motion: reduce) {
   .mobile-hero-typewriter::after {
     content: none;
@@ -295,12 +203,6 @@ html:has(.canvas) body {
 
   .mobile-hero-rotator-word:first-child {
     opacity: 1;
-  }
-
-  .mobile-workflow-sprite,
-  .mobile-workflow-progress {
-    animation: none;
-    will-change: auto;
   }
 }
 
