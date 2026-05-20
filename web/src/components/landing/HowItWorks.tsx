@@ -15,11 +15,42 @@ const FRAME_INDICES = [
 
 const TOTAL = FRAME_INDICES.length;
 
-// Unique frames that need to be in the DOM
+// Unique frames that need to be available for the scroll sequence.
 const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
+const PRELOAD_AHEAD = 8;
+const FRAME_IMAGE_SIZES = "(min-width: 900px) 820px, calc(100vw - 48px)";
 
 const frameSrc = (i: number) =>
   `/workflow-frames/frame_${String(i).padStart(3, "0")}.png`;
+
+const frameWebpSrc = (i: number, width: 960 | 1920) =>
+  `/workflow-frames-optimized/frame_${String(i).padStart(3, "0")}-${width}.webp`;
+
+const frameWebpSrcSet = (i: number) =>
+  `${frameWebpSrc(i, 960)} 960w, ${frameWebpSrc(i, 1920)} 1920w`;
+
+const preloadedFrames = new Set<string>();
+
+function getPreferredPreloadWidth(): 960 | 1920 {
+  if (typeof window === "undefined") return 960;
+
+  const viewportWidth = Math.min(window.innerWidth - 48, 820);
+  const targetWidth = viewportWidth * window.devicePixelRatio;
+  return targetWidth > 1100 ? 1920 : 960;
+}
+
+function preloadFrame(frameNum: number) {
+  if (typeof window === "undefined") return;
+
+  const width = getPreferredPreloadWidth();
+  const cacheKey = `${frameNum}-${width}`;
+  if (preloadedFrames.has(cacheKey)) return;
+
+  preloadedFrames.add(cacheKey);
+  const img = new window.Image();
+  img.decoding = "async";
+  img.src = frameWebpSrc(frameNum, width);
+}
 
 const steps = [
   { label: "Start with an empty canvas", start: 0, end: 0.14 },
@@ -30,10 +61,14 @@ const steps = [
 
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
-  const [frameIdx, setFrameIdx] = useState(0);
-  const [progress, setProgress] = useState(0);
+  const [{ frameIdx, progress }, setAnimationState] = useState({
+    frameIdx: 0,
+    progress: 0,
+  });
+  const activeFrameNum = FRAME_INDICES[frameIdx];
+  const [displayFrameNum, setDisplayFrameNum] = useState(activeFrameNum);
+  const pendingFrameNum = activeFrameNum === displayFrameNum ? null : activeFrameNum;
 
-  // rAF polling — works regardless of scroll container
   useEffect(() => {
     let running = true;
 
@@ -46,9 +81,19 @@ export function HowItWorks() {
         const scrollable = section.offsetHeight - window.innerHeight;
 
         if (scrollable > 0) {
-          const p = Math.max(0, Math.min(1, -rect.top / scrollable));
-          setProgress(p);
-          setFrameIdx(Math.min(TOTAL - 1, Math.floor(p * TOTAL)));
+          const nextProgress = Math.max(0, Math.min(1, -rect.top / scrollable));
+          const nextFrameIdx = Math.min(TOTAL - 1, Math.floor(nextProgress * TOTAL));
+
+          setAnimationState((previous) => {
+            if (
+              previous.frameIdx === nextFrameIdx &&
+              Math.abs(previous.progress - nextProgress) < 0.001
+            ) {
+              return previous;
+            }
+
+            return { frameIdx: nextFrameIdx, progress: nextProgress };
+          });
         }
       }
 
@@ -56,15 +101,49 @@ export function HowItWorks() {
     };
 
     requestAnimationFrame(tick);
-    return () => { running = false; };
+    return () => {
+      running = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + PRELOAD_AHEAD); i += 1) {
+      preloadFrame(FRAME_INDICES[i]);
+    }
+  }, [frameIdx]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timeoutId: number | undefined;
+    let cursor = 0;
+
+    const loadBatch = () => {
+      if (cancelled) return;
+
+      for (let loaded = 0; loaded < 4 && cursor < UNIQUE_FRAMES.length; loaded += 1) {
+        preloadFrame(UNIQUE_FRAMES[cursor]);
+        cursor += 1;
+      }
+
+      if (cursor < UNIQUE_FRAMES.length) {
+        timeoutId = window.setTimeout(loadBatch, 160);
+      }
+    };
+
+    timeoutId = window.setTimeout(loadBatch, 700);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+      }
+    };
   }, []);
 
   const currentStep = steps.findIndex(
     (s) => progress >= s.start && progress < s.end
   );
   const activeStep = currentStep === -1 ? steps.length - 1 : currentStep;
-
-  const activeFrameNum = FRAME_INDICES[frameIdx];
 
   // Zoom in on chat box during typing, zoom out when AI builds
   const zoomScale = (() => {
@@ -105,7 +184,7 @@ export function HowItWorks() {
             </h2>
           </div>
 
-          {/* Frame display — all unique frames stacked, toggle visibility */}
+          {/* Frame display */}
           <div className="relative mx-auto max-w-[820px]">
             <div className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d110d] shadow-2xl shadow-black/50">
               <div
@@ -114,20 +193,43 @@ export function HowItWorks() {
                   aspectRatio: "16/9",
                   transform: `scale(${zoomScale})`,
                   transformOrigin: zoomOrigin,
+                  willChange: "transform",
                 }}
               >
-                {UNIQUE_FRAMES.map((frameNum) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    key={frameNum}
-                    src={frameSrc(frameNum)}
-                    alt=""
-                    className="absolute inset-0 w-full h-full object-cover"
-                    style={{
-                      visibility: frameNum === activeFrameNum ? "visible" : "hidden",
-                    }}
+                <picture>
+                  <source
+                    type="image/webp"
+                    srcSet={frameWebpSrcSet(displayFrameNum)}
+                    sizes={FRAME_IMAGE_SIZES}
                   />
-                ))}
+                  <img
+                    src={frameSrc(displayFrameNum)}
+                    alt=""
+                    loading="eager"
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                </picture>
+
+                {pendingFrameNum !== null && (
+                  <picture key={pendingFrameNum}>
+                    <source
+                      type="image/webp"
+                      srcSet={frameWebpSrcSet(pendingFrameNum)}
+                      sizes={FRAME_IMAGE_SIZES}
+                    />
+                    <img
+                      src={frameSrc(pendingFrameNum)}
+                      alt=""
+                      loading="eager"
+                      decoding="async"
+                      onLoad={() => {
+                        setDisplayFrameNum(pendingFrameNum);
+                      }}
+                      className="absolute inset-0 h-full w-full object-cover opacity-0"
+                    />
+                  </picture>
+                )}
               </div>
               <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/[0.06]" />
             </div>

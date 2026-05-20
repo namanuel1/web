@@ -1,11 +1,9 @@
-"use client";
-
 import { Navbar } from "@/components/landing/Navbar";
 import { Hero } from "@/components/landing/Hero";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { Features } from "@/components/landing/Features";
 import { UseCases } from "@/components/landing/UseCases";
-import { Plans } from "@/components/pricing/Plans";
+import { LazyPlans } from "@/components/pricing/LazyPlans";
 import { Footer } from "@/components/landing/Footer";
 
 export default function Home() {
@@ -34,7 +32,7 @@ export default function Home() {
               </p>
             </div>
             <div className="mx-auto max-w-[680px]">
-              <Plans />
+              <LazyPlans />
             </div>
           </div>
         </section>

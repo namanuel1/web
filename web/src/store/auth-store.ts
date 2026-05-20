@@ -1,17 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  updateProfile,
-  sendEmailVerification,
-  signInWithPopup,
-  GoogleAuthProvider,
-  signOut,
-  type User,
-} from "firebase/auth";
-import { getClientAuth } from "@/lib/firebase";
+import type { User } from "firebase/auth";
 
 interface AuthState {
   user: User | null;
@@ -42,6 +32,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     set({ error: null });
     try {
+      const [{ getClientAuth }, { signInWithEmailAndPassword }] = await Promise.all([
+        import("@/lib/firebase"),
+        import("firebase/auth"),
+      ]);
       const auth = getClientAuth();
       await signInWithEmailAndPassword(auth, email, password);
     } catch (e) {
@@ -54,6 +48,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   register: async (email, password, name) => {
     set({ error: null });
     try {
+      const [
+        { getClientAuth },
+        { createUserWithEmailAndPassword, sendEmailVerification, updateProfile },
+      ] = await Promise.all([
+        import("@/lib/firebase"),
+        import("firebase/auth"),
+      ]);
       const auth = getClientAuth();
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name });
@@ -68,6 +69,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   loginWithGoogle: async () => {
     set({ error: null });
     try {
+      const [{ getClientAuth }, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+        import("@/lib/firebase"),
+        import("firebase/auth"),
+      ]);
       const auth = getClientAuth();
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (e) {
@@ -78,6 +83,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    const [{ getClientAuth }, { signOut }] = await Promise.all([
+      import("@/lib/firebase"),
+      import("firebase/auth"),
+    ]);
     const auth = getClientAuth();
     await signOut(auth);
     document.cookie = "fb-auth=; path=/; max-age=0";

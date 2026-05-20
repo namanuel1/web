@@ -1,9 +1,12 @@
-import { getClientAuth } from "./firebase";
-
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/financeresearcher/us-central1/api";
 
+async function getAuth() {
+  const { getClientAuth } = await import("./firebase");
+  return getClientAuth();
+}
+
 async function getAuthHeaders(forceRefresh = false): Promise<Record<string, string>> {
-  const auth = getClientAuth();
+  const auth = await getAuth();
   const user = auth.currentUser;
   if (!user) throw new Error("Not authenticated");
   const token = await user.getIdToken(forceRefresh);
@@ -26,7 +29,7 @@ async function handleEmailNotVerified(
   if (body.error !== "Email not verified") return res;
 
   // Force-refresh token and retry once
-  const auth = getClientAuth();
+  const auth = await getAuth();
   const user = auth.currentUser;
   if (user) {
     await user.reload();

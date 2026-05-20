@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
-import { getClientAuth } from "@/lib/firebase";
 import { identifyUser, clearUser } from "@/lib/analytics/client";
 import { getAuthProviderLabel } from "@/lib/analytics/events";
 import { shouldRequireEmailVerification } from "@/lib/email-verification";
@@ -16,17 +14,33 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const { subscription } = useSubscription(shouldFetchSubscription ? user.uid : null);
 
   useEffect(() => {
-    const auth = getClientAuth();
-    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      if (nextUser) {
-        document.cookie = `fb-auth=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
-      } else {
-        document.cookie = "fb-auth=; path=/; max-age=0";
-      }
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
 
-      setUser(nextUser);
-    });
-    return unsubscribe;
+    void (async () => {
+      const [{ getClientAuth }, { onAuthStateChanged }] = await Promise.all([
+        import("@/lib/firebase"),
+        import("firebase/auth"),
+      ]);
+
+      if (cancelled) return;
+
+      const auth = getClientAuth();
+      unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+        if (nextUser) {
+          document.cookie = `fb-auth=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+        } else {
+          document.cookie = "fb-auth=; path=/; max-age=0";
+        }
+
+        setUser(nextUser);
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, [setUser]);
 
   useEffect(() => {
