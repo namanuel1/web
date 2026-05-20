@@ -285,6 +285,7 @@ export function HowItWorks() {
                   willChange: "transform",
                 }}
               >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   ref={mobileFrameRef}
                   src={mobileFrameSrc(FRAME_INDICES[0])}
@@ -294,6 +295,7 @@ export function HowItWorks() {
                   className="absolute inset-0 h-full w-full object-cover sm:hidden"
                   draggable={false}
                 />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   ref={mobilePendingFrameRef}
                   src={mobileFrameSrc(FRAME_INDICES[0])}
@@ -309,6 +311,7 @@ export function HowItWorks() {
                     srcSet="/workflow-frames-optimized/desktop-sprite-1280.webp"
                     type="image/webp"
                   />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     ref={desktopSpriteRef}
                     src="/workflow-frames-optimized/desktop-sprite-1280.webp"
