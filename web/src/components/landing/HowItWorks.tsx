@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useSyncExternalStore } from "react";
 
 const FRAME_INDICES = [
   1, 1, 2, 2, 3, 3, 4, 4,                                     // empty canvas (8)
@@ -15,41 +15,42 @@ const FRAME_INDICES = [
 
 const TOTAL = FRAME_INDICES.length;
 
-// Unique frames that need to be available for the scroll sequence.
 const UNIQUE_FRAMES = [...new Set(FRAME_INDICES)];
-const PRELOAD_AHEAD = 8;
-const FRAME_IMAGE_SIZES = "(min-width: 900px) 820px, calc(100vw - 48px)";
+const SPRITE_COLUMNS = 5;
+const SPRITE_ROWS = 7;
+const MOBILE_SPRITE_QUERY = "(max-width: 640px)";
+const MOBILE_SPRITE_IMAGE =
+  'image-set(url("/workflow-frames-optimized/mobile-sprite-720.webp") 1x, url("/workflow-frames-optimized/mobile-sprite-1024.webp") 2x)';
+const DESKTOP_SPRITE_IMAGE =
+  'url("/workflow-frames-optimized/desktop-sprite-1280.webp")';
+const FRAME_TO_SPRITE_INDEX = new Map(
+  UNIQUE_FRAMES.map((frameNum, index) => [frameNum, index]),
+);
 
-const frameSrc = (i: number) =>
-  `/workflow-frames/frame_${String(i).padStart(3, "0")}.png`;
+function getSpritePosition(frameNum: number) {
+  const spriteIndex = FRAME_TO_SPRITE_INDEX.get(frameNum) ?? 0;
+  const column = spriteIndex % SPRITE_COLUMNS;
+  const row = Math.floor(spriteIndex / SPRITE_COLUMNS);
+  const x = (column / (SPRITE_COLUMNS - 1)) * 100;
+  const y = (row / (SPRITE_ROWS - 1)) * 100;
 
-const frameWebpSrc = (i: number, width: 960 | 1920) =>
-  `/workflow-frames-optimized/frame_${String(i).padStart(3, "0")}-${width}.webp`;
-
-const frameWebpSrcSet = (i: number) =>
-  `${frameWebpSrc(i, 960)} 960w, ${frameWebpSrc(i, 1920)} 1920w`;
-
-const preloadedFrames = new Set<string>();
-
-function getPreferredPreloadWidth(): 960 | 1920 {
-  if (typeof window === "undefined") return 960;
-
-  const viewportWidth = Math.min(window.innerWidth - 48, 820);
-  const targetWidth = viewportWidth * window.devicePixelRatio;
-  return targetWidth > 1100 ? 1920 : 960;
+  return `${x}% ${y}%`;
 }
 
-function preloadFrame(frameNum: number) {
-  if (typeof window === "undefined") return;
+function subscribeToMobileSprite(callback: () => void) {
+  if (typeof window === "undefined") return () => undefined;
 
-  const width = getPreferredPreloadWidth();
-  const cacheKey = `${frameNum}-${width}`;
-  if (preloadedFrames.has(cacheKey)) return;
+  const query = window.matchMedia(MOBILE_SPRITE_QUERY);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
 
-  preloadedFrames.add(cacheKey);
-  const img = new window.Image();
-  img.decoding = "async";
-  img.src = frameWebpSrc(frameNum, width);
+function getMobileSpriteSnapshot() {
+  return typeof window !== "undefined" && window.matchMedia(MOBILE_SPRITE_QUERY).matches;
+}
+
+function getServerMobileSpriteSnapshot() {
+  return false;
 }
 
 const steps = [
@@ -61,13 +62,17 @@ const steps = [
 
 export function HowItWorks() {
   const sectionRef = useRef<HTMLDivElement>(null);
+  const useMobileSprite = useSyncExternalStore(
+    subscribeToMobileSprite,
+    getMobileSpriteSnapshot,
+    getServerMobileSpriteSnapshot,
+  );
   const [{ frameIdx, progress }, setAnimationState] = useState({
     frameIdx: 0,
     progress: 0,
   });
   const activeFrameNum = FRAME_INDICES[frameIdx];
-  const [displayFrameNum, setDisplayFrameNum] = useState(activeFrameNum);
-  const pendingFrameNum = activeFrameNum === displayFrameNum ? null : activeFrameNum;
+  const [shouldLoadSprite, setShouldLoadSprite] = useState(false);
 
   useEffect(() => {
     let running = true;
@@ -107,36 +112,32 @@ export function HowItWorks() {
   }, []);
 
   useEffect(() => {
-    for (let i = frameIdx; i < Math.min(TOTAL, frameIdx + PRELOAD_AHEAD); i += 1) {
-      preloadFrame(FRAME_INDICES[i]);
-    }
-  }, [frameIdx]);
+    const section = sectionRef.current;
+    if (!section) return;
 
-  useEffect(() => {
-    let cancelled = false;
-    let timeoutId: number | undefined;
-    let cursor = 0;
-
-    const loadBatch = () => {
-      if (cancelled) return;
-
-      for (let loaded = 0; loaded < 4 && cursor < UNIQUE_FRAMES.length; loaded += 1) {
-        preloadFrame(UNIQUE_FRAMES[cursor]);
-        cursor += 1;
-      }
-
-      if (cursor < UNIQUE_FRAMES.length) {
-        timeoutId = window.setTimeout(loadBatch, 160);
-      }
+    const loadSprite = () => {
+      setShouldLoadSprite(true);
     };
 
-    timeoutId = window.setTimeout(loadBatch, 700);
+    if (typeof IntersectionObserver === "undefined") {
+      const rafId = requestAnimationFrame(loadSprite);
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+
+        observer.disconnect();
+        loadSprite();
+      },
+      { rootMargin: "1000px 0px" },
+    );
+
+    observer.observe(section);
 
     return () => {
-      cancelled = true;
-      if (timeoutId) {
-        window.clearTimeout(timeoutId);
-      }
+      observer.disconnect();
     };
   }, []);
 
@@ -196,40 +197,19 @@ export function HowItWorks() {
                   willChange: "transform",
                 }}
               >
-                <picture>
-                  <source
-                    type="image/webp"
-                    srcSet={frameWebpSrcSet(displayFrameNum)}
-                    sizes={FRAME_IMAGE_SIZES}
-                  />
-                  <img
-                    src={frameSrc(displayFrameNum)}
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                </picture>
-
-                {pendingFrameNum !== null && (
-                  <picture key={pendingFrameNum}>
-                    <source
-                      type="image/webp"
-                      srcSet={frameWebpSrcSet(pendingFrameNum)}
-                      sizes={FRAME_IMAGE_SIZES}
-                    />
-                    <img
-                      src={frameSrc(pendingFrameNum)}
-                      alt=""
-                      loading="eager"
-                      decoding="async"
-                      onLoad={() => {
-                        setDisplayFrameNum(pendingFrameNum);
-                      }}
-                      className="absolute inset-0 h-full w-full object-cover opacity-0"
-                    />
-                  </picture>
-                )}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full bg-[#0d110d] bg-no-repeat"
+                  style={{
+                    backgroundImage: shouldLoadSprite
+                      ? useMobileSprite
+                        ? MOBILE_SPRITE_IMAGE
+                        : DESKTOP_SPRITE_IMAGE
+                      : undefined,
+                    backgroundPosition: getSpritePosition(activeFrameNum),
+                    backgroundSize: `${SPRITE_COLUMNS * 100}% ${SPRITE_ROWS * 100}%`,
+                  }}
+                />
               </div>
               <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/[0.06]" />
             </div>
