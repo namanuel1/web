@@ -1,7 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import type { Request, Response, NextFunction } from "express";
 import { shouldRequireEmailVerification } from "../lib/email-verification.js";
-import { logRequestError, logRequestStep, logRequestWarn } from "../lib/requestLog.js";
 
 export interface AuthUser {
   uid: string;
@@ -132,19 +131,10 @@ export async function requireAuth(
   next: NextFunction,
 ): Promise<void> {
   try {
-    logRequestStep(req, "api_auth_check_started");
     const decoded = await verifyFirebaseBearerToken(req.headers.authorization);
-    logRequestStep(req, "api_auth_verified", {
-      uid: decoded.uid,
-      email_verified: decoded.emailVerified,
-      must_verify_email: decoded.mustVerifyEmail,
-    });
 
     // Block post-rollout unverified email/password users from all protected routes.
     if (decoded.mustVerifyEmail) {
-      logRequestWarn(req, "api_auth_email_verification_blocked", {
-        uid: decoded.uid,
-      });
       res.status(403).json({ error: "Email not verified" });
       return;
     }
@@ -154,8 +144,7 @@ export async function requireAuth(
       email: decoded.email,
     };
     next();
-  } catch (error) {
-    logRequestError(req, "api_auth_failed", error);
+  } catch {
     res.status(401).json({ error: "Invalid or expired token" });
   }
 }
