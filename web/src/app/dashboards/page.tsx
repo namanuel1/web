@@ -8,6 +8,11 @@ import { shouldRequireEmailVerification } from "@/lib/email-verification";
 import { useAuthStore } from "@/store/auth-store";
 import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api-client";
 import { migrateLocalStorage } from "@/lib/migrate-local";
+import {
+  logSignupQueryError,
+  logSignupQueryStep,
+  logSignupQueryWarn,
+} from "@/lib/signup-query-logger";
 import DashboardPreviewSurface, {
   type DashboardPreviewWidget,
 } from "@/app/dashboards/components/DashboardPreviewSurface";
@@ -107,6 +112,10 @@ export default function DashboardsPage() {
 
   const fetchDashboards = useCallback(async () => {
     const data = await apiGet<{ dashboards: DashboardMeta[] }>("/dashboards");
+    logSignupQueryStep("dashboard_list_loaded", {
+      dashboard_count: data.dashboards.length,
+      dashboard_count_bucket: bucketDashboardCount(data.dashboards.length),
+    });
     setDashboards(data.dashboards);
     trackEvent("dashboard_list_view", {
       dashboard_count: data.dashboards.length,
@@ -116,6 +125,7 @@ export default function DashboardsPage() {
 
   const loadDashboards = useCallback(async () => {
     if (!user) {
+      logSignupQueryWarn("dashboard_list_missing_user_redirect");
       setLoading(false);
       setLoadError(null);
       router.replace("/login");
@@ -123,6 +133,7 @@ export default function DashboardsPage() {
     }
 
     if (shouldRequireEmailVerification(user)) {
+      logSignupQueryStep("dashboard_list_email_verification_redirect");
       setLoading(false);
       setLoadError(null);
       router.replace("/verify-email");
@@ -131,6 +142,7 @@ export default function DashboardsPage() {
 
     setLoading(true);
     setLoadError(null);
+    logSignupQueryStep("dashboard_list_load_started");
 
     try {
       const migratedId = await withTimeout(
@@ -140,6 +152,7 @@ export default function DashboardsPage() {
       );
 
       if (migratedId) {
+        logSignupQueryStep("dashboard_list_migration_redirect");
         trackEvent("dashboard_open", {
           source_surface: "local_storage_migration",
         });
@@ -154,6 +167,7 @@ export default function DashboardsPage() {
       );
       setLoading(false);
     } catch (e) {
+      logSignupQueryError("dashboard_list_load_failed", e);
       console.error("Failed to load dashboards:", e);
       setLoadError(e instanceof Error ? e.message : "Failed to load dashboards");
       setLoading(false);
@@ -192,9 +206,15 @@ export default function DashboardsPage() {
 
   async function handleCreate(sourceSurface: "dashboard_header_create" | "dashboard_empty_state_create" = "dashboard_header_create") {
     setCreating(true);
+    logSignupQueryStep("dashboard_create_started", {
+      source_surface: sourceSurface,
+    });
     try {
       const data = await apiPost<{ id: string; name: string }>("/dashboards", {
         name: "New Dashboard",
+      });
+      logSignupQueryStep("dashboard_create_completed", {
+        source_surface: sourceSurface,
       });
       trackEvent("dashboard_create", { source_surface: sourceSurface });
       trackWorkspaceEngaged("dashboard_create");
@@ -203,6 +223,9 @@ export default function DashboardsPage() {
       }
       router.push(`/dashboards/${data.id}`);
     } catch (e) {
+      logSignupQueryError("dashboard_create_failed", e, {
+        source_surface: sourceSurface,
+      });
       console.error("Failed to create dashboard:", e);
     } finally {
       setCreating(false);

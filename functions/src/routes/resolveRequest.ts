@@ -2,6 +2,7 @@ import { Router } from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { getAiModel, getAiProvider } from "../lib/aiProvider.js";
 import { getAnthropicClient } from "../lib/anthropic.js";
+import { logRequestError, logRequestStep, logRequestWarn } from "../lib/requestLog.js";
 import type { DashboardContextPayload } from "../lib/agent/dashboardContext.js";
 import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.js";
 import { createOpenAIChatCompletion, type OpenAIChatTool } from "../lib/openai.js";
@@ -170,17 +171,28 @@ router.post("/", async (req, res) => {
   const { prompt, dashboardContext, selectedId } = req.body;
 
   if (!prompt || typeof prompt !== "string") {
+    logRequestWarn(req, "api_resolve_validation_failed", {
+      reason: "missing_prompt",
+    });
     res.status(400).json({ error: "prompt is required" });
     return;
   }
 
   if (!isDashboardContextPayload(dashboardContext)) {
+    logRequestWarn(req, "api_resolve_validation_failed", {
+      reason: "missing_dashboard_context",
+    });
     res.status(400).json({ error: "dashboardContext is required" });
     return;
   }
 
   try {
     const provider = getAiProvider();
+    logRequestStep(req, "api_resolve_started", {
+      provider,
+      context_item_count: dashboardContext.items.length,
+      selected_context: typeof selectedId === "string" && Boolean(selectedId.trim()),
+    });
     const systemPrompt =
       "You are an intent resolver for a dashboard canvas builder.\n" +
       "Your only job is to decide what the user wants to do with the current dashboard context.\n\n" +
@@ -243,13 +255,22 @@ router.post("/", async (req, res) => {
       try {
         parsed = JSON.parse(raw);
       } catch {
+        logRequestWarn(req, "api_resolve_invalid_json", {
+          provider,
+        });
         res.status(502).json({ error: "Request resolver returned invalid JSON" });
         return;
       }
     }
 
-    res.json(normalizeResponse(parsed, dashboardContext));
+    const normalized = normalizeResponse(parsed, dashboardContext);
+    logRequestStep(req, "api_resolve_completed", {
+      provider,
+      action: normalized.action,
+    });
+    res.json(normalized);
   } catch (error) {
+    logRequestError(req, "api_resolve_failed", error);
     res.status(500).json({ error: error instanceof Error ? error.message : "Request resolution failed" });
   }
 });

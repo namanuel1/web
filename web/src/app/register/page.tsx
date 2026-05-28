@@ -7,6 +7,11 @@ import { getClientAuth } from "@/lib/firebase";
 import { clearCheckoutOrigin, rememberCheckoutOrigin, trackEvent } from "@/lib/analytics/client";
 import { categorizeAuthError, inferPlanTier } from "@/lib/analytics/events";
 import { redirectToCheckout } from "@/lib/checkout";
+import {
+  logSignupQueryError,
+  logSignupQueryStep,
+  startSignupQueryFlow,
+} from "@/lib/signup-query-logger";
 
 export default function RegisterPage() {
   return (
@@ -30,6 +35,10 @@ function RegisterForm() {
   async function handlePostAuth() {
     if (plan) {
       setRedirecting(true);
+      logSignupQueryStep("post_auth_checkout_start", {
+        plan_key: plan,
+        plan_tier: planTier,
+      });
       const auth = getClientAuth();
       const idToken = await auth.currentUser?.getIdToken();
       if (idToken) {
@@ -41,9 +50,17 @@ function RegisterForm() {
             plan_tier: planTier,
           });
           const url = await redirectToCheckout(idToken, plan);
+          logSignupQueryStep("post_auth_checkout_redirect", {
+            plan_key: plan,
+            plan_tier: planTier,
+          });
           window.location.href = url;
           return;
         } catch (error) {
+          logSignupQueryError("post_auth_checkout_failed", error, {
+            plan_key: plan,
+            plan_tier: planTier,
+          });
           clearCheckoutOrigin();
           setRedirecting(false);
           alert(error instanceof Error ? error.message : "Failed to start checkout.");
@@ -51,6 +68,10 @@ function RegisterForm() {
         }
       }
     }
+    logSignupQueryStep("post_auth_dashboards_redirect", {
+      has_plan: Boolean(plan),
+      plan_tier: planTier,
+    });
     router.push("/dashboards");
   }
 
@@ -58,19 +79,34 @@ function RegisterForm() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      startSignupQueryFlow({
+        auth_method: "password",
+        has_plan: Boolean(plan),
+        plan_tier: planTier,
+      });
       trackEvent("sign_up_start", {
         auth_method: "password",
         plan_key: plan,
         source_surface: "register_form",
       });
       await register(email, password, "");
+      logSignupQueryStep("signup_completed", {
+        auth_method: "password",
+        next_route: "verify_email",
+      });
       trackEvent("sign_up_complete", {
         auth_method: "password",
         plan_key: plan,
       });
       // Email/password users must verify before accessing the app
+      logSignupQueryStep("email_verification_redirect", {
+        auth_method: "password",
+      });
       router.replace("/verify-email");
     } catch (error) {
+      logSignupQueryError("signup_failed", error, {
+        auth_method: "password",
+      });
       trackEvent("auth_failure", {
         auth_flow: "register",
         auth_method: "password",
@@ -83,17 +119,28 @@ function RegisterForm() {
   async function handleGoogle() {
     setSubmitting(true);
     try {
+      startSignupQueryFlow({
+        auth_method: "google",
+        has_plan: Boolean(plan),
+        plan_tier: planTier,
+      });
       trackEvent("sign_up_start", {
         auth_method: "google",
         plan_key: plan,
         source_surface: "register_google_button",
       });
       await loginWithGoogle();
+      logSignupQueryStep("signup_completed", {
+        auth_method: "google",
+      });
       trackEvent("sign_up_complete", {
         auth_method: "google",
         plan_key: plan,
       });
     } catch (error) {
+      logSignupQueryError("signup_failed", error, {
+        auth_method: "google",
+      });
       trackEvent("auth_failure", {
         auth_flow: "register",
         auth_method: "google",

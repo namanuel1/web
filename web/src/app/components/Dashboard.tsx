@@ -26,6 +26,11 @@ import {
   useSubscription,
 } from "@/lib/subscription";
 import {
+  logSignupQueryError,
+  logSignupQueryStep,
+  logSignupQueryWarn,
+} from "@/lib/signup-query-logger";
+import {
   hasSeenOnboarding,
   markOnboardingSeen,
   WorkspaceOnboarding,
@@ -944,25 +949,36 @@ export default function Dashboard({
 
   const ensureAiAccess = useCallback(() => {
     if (subscriptionLoading) {
+      logSignupQueryWarn("query_blocked_subscription_loading");
       setError("Checking your plan access. Try again in a moment.");
       return false;
     }
 
     if (!hasAiAccess) {
+      logSignupQueryWarn("query_blocked_no_ai_access", {
+        subscription_status: effectiveSubscription?.subscriptionStatus ?? "none",
+        intro_search_available: introSearchAvailable,
+      });
       setError(getAccessMessage(effectiveSubscription));
       return false;
     }
 
+    logSignupQueryStep("query_ai_access_confirmed", {
+      plan_access: hasPlanAccess,
+      intro_search_available: introSearchAvailable,
+    });
     return true;
-  }, [effectiveSubscription, hasAiAccess, subscriptionLoading]);
+  }, [effectiveSubscription, hasAiAccess, hasPlanAccess, introSearchAvailable, subscriptionLoading]);
 
   const runTextEdit = useCallback(async (targetId: string, prompt: string) => {
     if (!ensureAiAccess()) {
       return;
     }
 
+    logSignupQueryStep("query_text_edit_started");
     const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
     if (!target) {
+      logSignupQueryWarn("query_text_edit_missing_target");
       setError("I couldn't find that text annotation anymore.");
       return;
     }
@@ -996,7 +1012,9 @@ export default function Dashboard({
       setSelId(targetId);
       setTextFocusId(null);
       trackEvent("text_annotation_edit");
+      logSignupQueryStep("query_text_edit_completed");
     } catch (e) {
+      logSignupQueryError("query_text_edit_failed", e);
       setError(e instanceof Error ? e.message : "Text edit failed");
       setHasFailureState(true);
     } finally {
@@ -1006,8 +1024,13 @@ export default function Dashboard({
   }, [consumeIntroSearchIfNeeded, ensureAiAccess]);
 
   const runTextLayoutEdit = useCallback((targetId: string, prompt: string) => {
+    const layoutAction = inferLayoutAction(prompt);
+    logSignupQueryStep("query_text_layout_edit_started", {
+      layout_action: layoutAction,
+    });
     const target = wRef.current.find((widget) => widget.id === targetId && widget.type === "text");
     if (!target) {
+      logSignupQueryWarn("query_text_layout_edit_missing_target");
       setError("I couldn't find that text annotation anymore.");
       return;
     }
@@ -1087,6 +1110,9 @@ export default function Dashboard({
     }
 
     if (!changed) {
+      logSignupQueryWarn("query_text_layout_edit_no_change", {
+        layout_action: layoutAction,
+      });
       setError("I understood that as a layout change, but I need something like left, right, top, bottom, bigger, smaller, wider, or taller.");
       setHasFailureState(true);
       return;
@@ -1102,7 +1128,10 @@ export default function Dashboard({
     setError(null);
     setHasFailureState(false);
     trackEvent("text_annotation_layout_change", {
-      layout_action: inferLayoutAction(prompt),
+      layout_action: layoutAction,
+    });
+    logSignupQueryStep("query_text_layout_edit_completed", {
+      layout_action: layoutAction,
     });
   }, []);
 
@@ -1188,6 +1217,14 @@ export default function Dashboard({
     setError(null);
     setHasFailureState(false);
     setClarification(null);
+    let generationStatus = "started";
+    logSignupQueryStep("query_generate_started", {
+      editing_mode: analyticsContext.editingMode,
+      has_attachments: analyticsContext.hasAttachments,
+      selected_context: analyticsContext.selectedContext,
+      target_kind: targetWidgetId ? "existing_widget" : "new_widget",
+      widget_count: wRef.current.length,
+    });
 
     try {
       const res = await apiStream("/generate", {
@@ -1197,8 +1234,14 @@ export default function Dashboard({
         dashboardMemory: buildMemoryContext(memoryRef.current, prompt, targetWidgetId),
         widgetId: targetWidgetId,
       });
+      generationStatus = "stream_open";
+      logSignupQueryStep("query_generate_stream_opened", {
+        status: res.status,
+      });
 
       if (!res.body) {
+        generationStatus = "no_response_body";
+        logSignupQueryWarn("query_generate_no_response_body");
         setError("Generation failed — no response body");
         return;
       }
@@ -1223,13 +1266,20 @@ export default function Dashboard({
           if (evt.type === "chunk") {
             continue;
           } else if (evt.type === "research_phase_started") {
+            logSignupQueryStep("query_generate_research_started");
             setThinking(prev => appendThinkingLine(prev, "Checking sources..."));
           } else if (evt.type === "tool_started") {
+            logSignupQueryStep("query_generate_tool_started", {
+              tool_name: typeof evt.tool === "string" ? evt.tool : "unknown",
+            });
             const status = getToolStatusMessage(evt.tool, evt.summary);
             if (status) {
               setThinking(prev => appendThinkingLine(prev, status));
             }
           } else if (evt.type === "tool_failed") {
+            logSignupQueryWarn("query_generate_tool_failed", {
+              tool_name: typeof evt.tool === "string" ? evt.tool : "unknown",
+            });
             const status = getToolStatusMessage(evt.tool, evt.summary);
             setThinking(prev => appendThinkingLine(
               prev,
@@ -1241,13 +1291,25 @@ export default function Dashboard({
             setHasFailureState(true);
             setThinking(prev => appendThinkingLine(prev, evt.text));
           } else if (evt.type === "no_widget") {
+            generationStatus = "no_widget";
+            logSignupQueryWarn("query_generate_no_widget");
             setHasFailureState(true);
           } else if (evt.type === "error") {
+            generationStatus = "model_error";
+            logSignupQueryError(
+              "query_generate_model_error",
+              new Error(typeof evt.error === "string" ? evt.error : "Unknown generation error"),
+            );
             setHasFailureState(true);
             setError(evt.error);
           } else if (evt.type === "ask_user") {
+            generationStatus = "clarification_requested";
             const question = typeof evt.question === "string" ? evt.question : "Can you clarify your request?";
             const contextText = typeof evt.context === "string" ? evt.context : null;
+            logSignupQueryStep("query_generate_clarification_requested", {
+              editing_mode: analyticsContext.editingMode,
+              selected_context: analyticsContext.selectedContext,
+            });
             trackEvent("prompt_clarification_requested", {
               editing_mode: analyticsContext.editingMode,
               selected_context: analyticsContext.selectedContext,
@@ -1272,6 +1334,11 @@ export default function Dashboard({
             const data = evt;
             const wType = data.widgetType || data.type_ || "html";
             let activity: ActivitySummary | null = null;
+            generationStatus = targetWidgetId ? "widget_edit" : "widget_create";
+            logSignupQueryStep("query_generate_result_received", {
+              action: targetWidgetId ? "edit" : "create",
+              widget_type: typeof wType === "string" ? wType : "unknown",
+            });
 
             if (targetWidgetId) {
               setWidgets(p => p.map(w => w.id === targetWidgetId ? {
@@ -1347,8 +1414,13 @@ export default function Dashboard({
         }
       }
     } catch (e) {
+      generationStatus = "request_failed";
+      logSignupQueryError("query_generate_failed", e);
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
+      logSignupQueryStep("query_generate_finished", {
+        result_status: generationStatus,
+      });
       setLoading(false);
       consumeIntroSearchIfNeeded();
     }
@@ -1368,6 +1440,13 @@ export default function Dashboard({
       selectedContext: Boolean(selId),
       editingMode: editId ? "edit_widget" : "create",
     };
+    logSignupQueryStep("query_submit_started", {
+      has_attachments: analyticsContext.hasAttachments,
+      attachment_count: attachments.length,
+      selected_context: analyticsContext.selectedContext,
+      editing_mode: analyticsContext.editingMode,
+      widget_count: wRef.current.length,
+    });
     trackEvent("prompt_submit", {
       has_attachments: attachments.length > 0,
       attachment_count: attachments.length,
@@ -1379,10 +1458,17 @@ export default function Dashboard({
     let resolution: ResolutionResult;
 
     try {
+      logSignupQueryStep("query_resolve_started", {
+        selected_context: Boolean(selId),
+        widget_count: wRef.current.length,
+      });
       const aiResolution = await apiPost<AiResolutionResponse>("/resolve-request", {
         prompt,
         dashboardContext,
         selectedId: selId,
+      });
+      logSignupQueryStep("query_resolve_completed", {
+        action: aiResolution.action,
       });
 
       if (aiResolution.action === "create_new") {
@@ -1392,6 +1478,9 @@ export default function Dashboard({
       } else {
         const target = wRef.current.find((widget) => widget.id === aiResolution.targetId);
         if (!target) {
+          logSignupQueryWarn("query_resolve_missing_target_fallback", {
+            action: aiResolution.action,
+          });
           resolution = resolveDashboardRequest(wRef.current, prompt, selId);
         } else if (aiResolution.action === "edit_widget") {
           resolution = {
@@ -1410,27 +1499,36 @@ export default function Dashboard({
           };
         }
       }
-    } catch {
+    } catch (error) {
+      logSignupQueryError("query_resolve_failed_fallback", error);
       resolution = resolveDashboardRequest(wRef.current, prompt, selId);
     }
+    logSignupQueryStep("query_resolution_selected", {
+      action: resolution.action,
+      target_kind: "target" in resolution ? resolution.target.kind : undefined,
+    });
 
     if (resolution.action === "ask_click") {
+      logSignupQueryWarn("query_resolution_ask_click");
       setError(resolution.reason);
       setHasFailureState(true);
       return;
     }
 
     if (resolution.action === "edit_text") {
+      logSignupQueryStep("query_route_text_edit");
       await runTextEdit(resolution.target.id, prompt);
       return;
     }
 
     if (resolution.action === "edit_text_layout") {
+      logSignupQueryStep("query_route_text_layout_edit");
       runTextLayoutEdit(resolution.target.id, prompt);
       return;
     }
 
     if (resolution.action === "edit_widget") {
+      logSignupQueryStep("query_route_widget_edit");
       setEditId(resolution.target.id);
       setSelId(resolution.target.id);
       await runGeneration(
@@ -1444,6 +1542,7 @@ export default function Dashboard({
       return;
     }
 
+    logSignupQueryStep("query_route_widget_create");
     await runGeneration(
       prompt,
       attachments.length > 0
@@ -1460,6 +1559,10 @@ export default function Dashboard({
     }
 
     if (!clarification) return;
+    logSignupQueryStep("query_clarification_submitted", {
+      has_attachments: attachments.length > 0,
+      attachment_count: attachments.length,
+    });
     trackEvent("prompt_clarification_submit", {
       has_attachments: attachments.length > 0,
       attachment_count: attachments.length,

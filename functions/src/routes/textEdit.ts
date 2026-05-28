@@ -4,6 +4,7 @@ import { formatDashboardContextForPrompt } from "../lib/agent/dashboardContext.j
 import { getAiModel, getAiProvider } from "../lib/aiProvider.js";
 import { getAnthropicClient } from "../lib/anthropic.js";
 import { createOpenAIChatCompletion, type OpenAIChatTool } from "../lib/openai.js";
+import { logRequestError, logRequestStep, logRequestWarn } from "../lib/requestLog.js";
 
 const router = Router();
 
@@ -45,16 +46,25 @@ router.post("/", async (req, res) => {
   const { prompt, currentText, dashboardContext } = req.body;
 
   if (!prompt || typeof prompt !== "string") {
+    logRequestWarn(req, "api_text_edit_validation_failed", {
+      reason: "missing_prompt",
+    });
     res.status(400).json({ error: "prompt is required" });
     return;
   }
   if (typeof currentText !== "string") {
+    logRequestWarn(req, "api_text_edit_validation_failed", {
+      reason: "missing_current_text",
+    });
     res.status(400).json({ error: "currentText is required" });
     return;
   }
 
   try {
     const provider = getAiProvider();
+    logRequestStep(req, "api_text_edit_started", {
+      provider,
+    });
     const systemPrompt =
       "You edit canvas text annotations for a dashboard builder.\n" +
       "Preserve the user's intent, keep it concise, and make the text fit as an on-canvas note/title/annotation.\n\n" +
@@ -106,12 +116,19 @@ router.post("/", async (req, res) => {
     }
 
     if (!text) {
+      logRequestWarn(req, "api_text_edit_empty_response", {
+        provider,
+      });
       res.status(502).json({ error: "Text edit returned empty content" });
       return;
     }
 
+    logRequestStep(req, "api_text_edit_completed", {
+      provider,
+    });
     res.json({ text });
   } catch (error) {
+    logRequestError(req, "api_text_edit_failed", error);
     res.status(500).json({ error: error instanceof Error ? error.message : "Text edit failed" });
   }
 });

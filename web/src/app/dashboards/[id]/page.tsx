@@ -8,6 +8,11 @@ import type { WidgetData } from "@/app/components/Widget";
 import { useDashboardTransition } from "@/app/dashboards/components/DashboardTransitionProvider";
 import type { DashboardMemory } from "@/lib/dashboard-memory";
 import { shouldRequireEmailVerification } from "@/lib/email-verification";
+import {
+  logSignupQueryError,
+  logSignupQueryStep,
+  logSignupQueryWarn,
+} from "@/lib/signup-query-logger";
 import { useAuthStore } from "@/store/auth-store";
 
 interface CanvasInkStroke {
@@ -55,17 +60,28 @@ export default function DashboardPage({ params }: { params: Promise<{ id: string
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
+      logSignupQueryWarn("dashboard_workspace_missing_user_redirect");
       router.replace("/login");
       return;
     }
     if (shouldRequireEmailVerification(user)) {
+      logSignupQueryStep("dashboard_workspace_email_verification_redirect");
       router.replace("/verify-email");
       return;
     }
 
+    logSignupQueryStep("dashboard_workspace_load_started");
     apiGet<DashboardResponse>(`/dashboards/${id}`)
-      .then(setData)
-      .catch((nextError) => setError(nextError.message));
+      .then((nextData) => {
+        logSignupQueryStep("dashboard_workspace_load_completed", {
+          widget_count: nextData.widgets.length,
+        });
+        setData(nextData);
+      })
+      .catch((nextError) => {
+        logSignupQueryError("dashboard_workspace_load_failed", nextError);
+        setError(nextError.message);
+      });
   }, [authLoading, id, router, user]);
 
   useEffect(() => {

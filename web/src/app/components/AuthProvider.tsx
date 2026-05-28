@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { identifyUser, clearUser } from "@/lib/analytics/client";
 import { getAuthProviderLabel } from "@/lib/analytics/events";
 import { shouldRequireEmailVerification } from "@/lib/email-verification";
+import { logSignupQueryStep } from "@/lib/signup-query-logger";
 import { useSubscription } from "@/lib/subscription";
 import { useAuthStore } from "@/store/auth-store";
 
@@ -29,8 +30,15 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       unsubscribe = onAuthStateChanged(auth, (nextUser) => {
         if (nextUser) {
           document.cookie = `fb-auth=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+          logSignupQueryStep("auth_state_signed_in", {
+            auth_provider: getAuthProviderLabel(
+              nextUser.providerData.map((provider) => provider.providerId),
+            ),
+            email_verified: nextUser.emailVerified,
+          });
         } else {
           document.cookie = "fb-auth=; path=/; max-age=0";
+          logSignupQueryStep("auth_state_signed_out");
         }
 
         setUser(nextUser);
@@ -50,6 +58,14 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
 
     identifyUser(user.uid, {
+      auth_provider: getAuthProviderLabel(
+        user.providerData.map((provider) => provider.providerId),
+      ),
+      email_verified: user.emailVerified,
+      subscription_status: subscription?.subscriptionStatus ?? "none",
+      has_used_trial: subscription?.hasUsedTrial ?? false,
+    });
+    logSignupQueryStep("auth_identity_updated", {
       auth_provider: getAuthProviderLabel(
         user.providerData.map((provider) => provider.providerId),
       ),

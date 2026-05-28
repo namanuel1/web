@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import "../middleware/auth.js"; // pulls in Express.Request augmentation
+import { logRequestStep, logRequestWarn } from "../lib/requestLog.js";
 import { validateString, validateId } from "../lib/validate.js";
 import {
   EMPTY_DASHBOARD_MEMORY,
@@ -52,6 +53,9 @@ router.get("/", async (req, res) => {
     createdAt: d.data().createdAt,
     updatedAt: d.data().updatedAt,
   }));
+  logRequestStep(req, "api_dashboard_list_loaded", {
+    dashboard_count: list.length,
+  });
   res.json({ dashboards: list });
 });
 
@@ -59,9 +63,14 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const { uid, email } = req.user!;
   const { name } = req.body;
+  logRequestStep(req, "api_dashboard_create_started");
 
   const err = validateString(name, "name", 200);
-  if (err) { res.status(400).json({ error: err }); return; }
+  if (err) {
+    logRequestWarn(req, "api_dashboard_create_validation_failed");
+    res.status(400).json({ error: err });
+    return;
+  }
 
   // Ensure user doc exists
   const userRef = db().collection("users").doc(uid);
@@ -83,6 +92,7 @@ router.post("/", async (req, res) => {
     updatedAt: now,
   });
 
+  logRequestStep(req, "api_dashboard_create_completed");
   res.json({ id: dashRef.id, name });
 });
 
@@ -95,9 +105,16 @@ router.get("/:id", async (req, res) => {
   if (err) { res.status(400).json({ error: err }); return; }
 
   const result = await getOwnedDashboard(uid, id);
-  if (!result) { res.status(404).json({ error: "Dashboard not found" }); return; }
+  if (!result) {
+    logRequestWarn(req, "api_dashboard_load_not_found");
+    res.status(404).json({ error: "Dashboard not found" });
+    return;
+  }
 
   const { data } = result;
+  logRequestStep(req, "api_dashboard_load_completed", {
+    widget_count: Array.isArray(data.widgets) ? data.widgets.length : 0,
+  });
   res.json({
     id,
     name: data.name,

@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { User } from "firebase/auth";
+import { logSignupQueryError, logSignupQueryStep } from "@/lib/signup-query-logger";
 
 interface AuthState {
   user: User | null;
@@ -48,6 +49,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   register: async (email, password, name) => {
     set({ error: null });
     try {
+      logSignupQueryStep("firebase_password_signup_started");
       const [
         { getClientAuth },
         { createUserWithEmailAndPassword, sendEmailVerification, updateProfile },
@@ -57,9 +59,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       ]);
       const auth = getClientAuth();
       const cred = await createUserWithEmailAndPassword(auth, email, password);
+      logSignupQueryStep("firebase_password_signup_created", {
+        email_verified: cred.user.emailVerified,
+      });
       await updateProfile(cred.user, { displayName: name });
+      logSignupQueryStep("firebase_profile_updated");
       await sendEmailVerification(cred.user, getEmailVerificationSettings());
+      logSignupQueryStep("firebase_verification_email_sent");
     } catch (e) {
+      logSignupQueryError("firebase_password_signup_failed", e);
       const msg = e instanceof Error ? e.message : "Registration failed";
       set({ error: msg });
       throw e;
@@ -69,13 +77,16 @@ export const useAuthStore = create<AuthState>((set) => ({
   loginWithGoogle: async () => {
     set({ error: null });
     try {
+      logSignupQueryStep("firebase_google_auth_started");
       const [{ getClientAuth }, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
         import("@/lib/firebase"),
         import("firebase/auth"),
       ]);
       const auth = getClientAuth();
       await signInWithPopup(auth, new GoogleAuthProvider());
+      logSignupQueryStep("firebase_google_auth_completed");
     } catch (e) {
+      logSignupQueryError("firebase_google_auth_failed", e);
       const msg = e instanceof Error ? e.message : "Google sign-in failed";
       set({ error: msg });
       throw e;
