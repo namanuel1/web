@@ -398,16 +398,6 @@ export default function DashboardsPage() {
               <p className="max-w-[390px] text-[13px] leading-[1.55] text-white/30">
                 Create a clean workspace for live widgets, notes, and anything you want to track.
               </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-2">
-                {["Project tracker", "Weekly plan", "Team dashboard"].map((example) => (
-                  <span
-                    key={example}
-                    className="rounded-lg border border-white/[0.06] bg-white/[0.025] px-3 py-1.5 text-[11px] font-medium text-white/28"
-                  >
-                    {example}
-                  </span>
-                ))}
-              </div>
               <button
                 className="mt-8 flex items-center gap-2 rounded-xl bg-white/[0.05] px-6 py-3 text-[13px] font-medium text-white/48 ring-1 ring-white/[0.06] transition-all duration-200 hover:bg-white/[0.08] hover:text-white/72 hover:ring-white/[0.1] cursor-pointer"
                 onClick={() => void handleCreate("dashboard_empty_state_create")}
