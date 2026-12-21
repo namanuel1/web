@@ -26,3 +26,7 @@ firebase-service-account.json
 .vscode/
 *.swp
 *.swo
+
+# Local env files without a leading dot
+env.local
+**/env.local
